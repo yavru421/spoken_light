@@ -7,5 +7,7 @@ build/
 *.mp4
 test/*.mp4
 audio/
+video/
 *.m4a
 *.wav
+*.webm

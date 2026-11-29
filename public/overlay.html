@@ -111,68 +111,14 @@
     }
 
     /* -------------------------------------------------------------
-       2. WORSHIP MUTE INDICATOR PILL (TOP-RIGHT)
+       2. WORSHIP MUTE & TOAST CONTAINERS - PERMANENTLY SUPPRESSED ON BROADCAST STREAM
        ------------------------------------------------------------- */
-    .worship-pill-container {
-      position: absolute;
-      top: 36px;
-      right: 48px;
-      z-index: 100;
-      transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-      opacity: 0;
-      transform: translateY(-10px) scale(0.96);
-    }
-
-    .worship-pill-container.visible {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-
-    .worship-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 22px;
-      background: rgba(30, 10, 54, 0.90);
-      border: 1.5px solid rgba(192, 132, 252, 0.6);
-      border-radius: 9999px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8), 0 0 20px rgba(192, 132, 252, 0.35);
-      color: #f3e8ff;
-      font-size: 0.92rem;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-    }
-
-    .worship-icon {
-      font-size: 1.15rem;
-    }
-
-    /* Mode Toast Notification */
+    .worship-pill-container,
     .mode-toast-container {
-      position: absolute;
-      bottom: 260px;
-      left: 50%;
-      transform: translateX(-50%) translateY(14px);
-      z-index: 90;
-      opacity: 0;
-      transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .mode-toast-container.visible {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-
-    .mode-toast {
-      padding: 8px 24px;
-      background: rgba(10, 14, 22, 0.94);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 24px;
-      color: #ffffff;
-      font-size: 0.94rem;
-      font-weight: 700;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8);
-      letter-spacing: 0.03em;
+      display: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
     }
 
     /* -------------------------------------------------------------
@@ -501,18 +447,7 @@
       </div>
     </div>
 
-    <!-- 2. WORSHIP MUTE INDICATOR PILL -->
-    <div id="worshipPillContainer" class="worship-pill-container">
-      <div class="worship-pill">
-        <span class="worship-icon">🎵</span>
-        <span>WORSHIP MODE • SUBTITLES MUTED</span>
-      </div>
-    </div>
 
-    <!-- MODE TRANSITION TOAST -->
-    <div id="modeToastContainer" class="mode-toast-container">
-      <div id="modeToastText" class="mode-toast">🎙️ SERMON MODE • SUBTITLES LIVE</div>
-    </div>
 
     <!-- 3. POP-UP SCRIPTURE ANCHOR CARD -->
     <div id="scriptureCardAnchor" class="scripture-card-anchor">
@@ -737,21 +672,22 @@
         clearTimeout(fadeTimer);
         fadeTimer = null;
       }
-      captionCard.classList.add('fade-out');
-      setTimeout(() => {
-        if (captionCard.classList.contains('fade-out')) {
-          sentenceStack = [];
-          lineActive.innerText = "";
-          lineMid.innerText = "";
-          lineUpper.innerText = "";
-          lineTop.innerText = "";
-          lineFaint.innerText = "";
-          lineMid.classList.add('hidden');
-          lineUpper.classList.add('hidden');
-          lineTop.classList.add('hidden');
-          lineFaint.classList.add('hidden');
+      sentenceStack = [];
+      lineActive.innerText = "";
+      lineMid.innerText = "";
+      lineUpper.innerText = "";
+      lineTop.innerText = "";
+      lineFaint.innerText = "";
+      lineMid.classList.add('hidden');
+      lineUpper.classList.add('hidden');
+      lineTop.classList.add('hidden');
+      lineFaint.classList.add('hidden');
+      if (captionCard) {
+        captionCard.classList.add('fade-out');
+        if (isWorshipMode) {
+          captionCard.style.display = 'none';
         }
-      }, 400);
+      }
     }
 
     // Intelligent Phrase Splitting: Prevents Whisper multi-sentence dumps from bloating lines
@@ -783,13 +719,14 @@
 
     // Pop-Up Scripture Anchor Card with Linear Auto-Dismiss Indicator
     function showScriptureBadge(ref) {
-      if (!ref) return;
+      if (isWorshipMode || !ref) return;
       scriptureRefTitle.innerText = ref;
 
       scriptureProgressFill.style.animation = 'none';
       void scriptureProgressFill.offsetWidth;
       scriptureProgressFill.style.animation = `dismissCountdown ${scriptureDurationMs}ms linear forwards`;
 
+      scriptureCardAnchor.style.display = 'inline-flex';
       scriptureCardAnchor.classList.add('visible');
 
       if (scriptureBadgeTimer) clearTimeout(scriptureBadgeTimer);
@@ -798,30 +735,33 @@
       }, scriptureDurationMs);
     }
 
-    // Worship Mute Indicator State Handler
+    // Worship Mute Indicator State Handler: 100% Clean Blanking for OBS Stream
     function handleModeChange(newMode) {
       if (newMode === 'worship') {
         isWorshipMode = true;
         clearCaptions();
-        worshipPillContainer.classList.add('visible');
-        showModeToast("🎵 WORSHIP MODE • SUBTITLES MUTED", 2600);
+        if (captionCard) {
+          captionCard.classList.add('fade-out');
+          captionCard.style.display = 'none';
+        }
+        if (scriptureCardAnchor) {
+          scriptureCardAnchor.classList.remove('visible');
+          scriptureCardAnchor.style.display = 'none';
+        }
       } else {
-        const wasWorship = isWorshipMode;
         isWorshipMode = false;
-        worshipPillContainer.classList.remove('visible');
-        if (wasWorship) {
-          showModeToast("🎙️ SERMON MODE • SUBTITLES LIVE", 2400);
+        if (captionCard) {
+          captionCard.style.display = 'inline-flex';
+          captionCard.classList.remove('fade-out');
+        }
+        if (scriptureCardAnchor) {
+          scriptureCardAnchor.style.display = 'inline-flex';
         }
       }
     }
 
     function showModeToast(message, durationMs = 2400) {
-      modeToastText.innerText = message;
-      modeToastContainer.classList.add('visible');
-      if (modeToastTimer) clearTimeout(modeToastTimer);
-      modeToastTimer = setTimeout(() => {
-        modeToastContainer.classList.remove('visible');
-      }, durationMs);
+      // Intentionally suppressed: OBS broadcast stream overlay must never display mode popups
     }
 
     // Diagnostic Test Harness
@@ -865,7 +805,9 @@
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const roomParam = urlParams.get('room') || urlParams.get('tenant') || 'demo';
-      ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(roomParam)}`);
+      const fixedLangParam = urlParams.get('lang');
+      const langQuery = fixedLangParam ? `&lang=${encodeURIComponent(fixedLangParam)}` : '';
+      ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(roomParam)}&role=overlay${langQuery}`);
 
       ws.onopen = () => {
         reconnectAttempts = 0;

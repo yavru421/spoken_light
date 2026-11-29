@@ -254,27 +254,158 @@ const SPOKEN_SCRIPTURE_PATTERN = /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronom
 // Matches already-formatted scripture references (e.g., "John 3:16", "Romans 8:28", "1 Corinthians 13:4-8")
 const DETECT_SCRIPTURE_PATTERN = /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(\d{1,3}):(\d{1,3}(?:-\d{1,3})?)\b/gi;
 
-function formatCaption(text) {
+function formatCaption(text, preset = "general") {
   if (!text) return "";
   let clean = text.trim().replace(/\s+/g, ' ');
   if (clean.length === 0) return "";
 
-  // Apply Biblical and Theological Dictionary Replacements
-  for (const [pattern, replacement] of BIBLICAL_REPLACEMENTS) {
-    clean = clean.replace(pattern, replacement);
+  if (preset === "church") {
+    // Apply Biblical and Theological Dictionary Replacements
+    for (const [pattern, replacement] of BIBLICAL_REPLACEMENTS) {
+      clean = clean.replace(pattern, replacement);
+    }
+
+    // Convert spoken scripture variations (e.g. "John chapter 3 verse 16" or "Romans 8 28") -> "John 3:16"
+    clean = clean.replace(SPOKEN_SCRIPTURE_PATTERN, "$1 $2:$3");
+
+    // Convert 3-digit and 4-digit unspaced spoken scriptures (e.g. "James 119" -> "James 1:19", "Proverbs 1821" -> "Proverbs 18:21", "Matthew 1806" -> "Matthew 18:6")
+    clean = clean.replace(/\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(\d{1,2})(\d{2})\b/gi, (match, book, ch, vs) => {
+      return `${book} ${ch}:${parseInt(vs, 10)}`;
+    });
   }
-
-  // Convert spoken scripture variations (e.g. "John chapter 3 verse 16" or "Romans 8 28") -> "John 3:16"
-  clean = clean.replace(SPOKEN_SCRIPTURE_PATTERN, "$1 $2:$3");
-
-  // Convert 3-digit and 4-digit unspaced spoken scriptures (e.g. "James 119" -> "James 1:19", "Proverbs 1821" -> "Proverbs 18:21", "Matthew 1806" -> "Matthew 18:6")
-  clean = clean.replace(/\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(\d{1,2})(\d{2})\b/gi, (match, book, ch, vs) => {
-    return `${book} ${ch}:${parseInt(vs, 10)}`;
-  });
 
   clean = clean.charAt(0).toUpperCase() + clean.slice(1);
   if (clean.endsWith(',')) clean = clean.slice(0, -1);
   return clean;
+}
+
+const CONTEXT_PRESETS = {
+  general: {
+    id: "general",
+    label: "General / Live Event",
+    prompt: "Clear spoken presentation, meeting, or live broadcast. Natural phrasing, accurate punctuation, and proper names."
+  },
+  church: {
+    id: "church",
+    label: "Church / Sermon",
+    prompt: "Church service and sermon: Holy Bible, Scripture, Gospel, Jesus Christ, Holy Spirit, Faith, Grace, Salvation, Old Testament, New Testament, chapter, verse."
+  },
+  community: {
+    id: "community",
+    label: "School / Municipal / Community",
+    prompt: "Public meeting, school board, city council, community announcement, registration, schedule, safety, Central Wisconsin."
+  }
+};
+
+function normalizeContextPreset(preset) {
+  if (!preset || typeof preset !== "string") return "general";
+  const clean = preset.trim().toLowerCase();
+  return CONTEXT_PRESETS[clean] ? clean : "general";
+}
+
+const SUPPORTED_LANGUAGES = {
+  en: { code: "en", name: "English", native: "English", m2m: "en" },
+  es: { code: "es", name: "Spanish", native: "Español", m2m: "es" },
+  fr: { code: "fr", name: "French", native: "Français", m2m: "fr" },
+  de: { code: "de", name: "German", native: "Deutsch", m2m: "de" },
+  pt: { code: "pt", name: "Portuguese", native: "Português", m2m: "pt" },
+  zh: { code: "zh", name: "Chinese (Simplified)", native: "中文", m2m: "zh" },
+  ko: { code: "ko", name: "Korean", native: "한국어", m2m: "ko" },
+  vi: { code: "vi", name: "Vietnamese", native: "Tiếng Việt", m2m: "vi" }
+};
+
+function normalizeLanguage(lang) {
+  if (!lang || typeof lang !== "string") return "en";
+  const clean = lang.trim().toLowerCase();
+  if (SUPPORTED_LANGUAGES[clean]) return clean;
+  if (clean === "spanish" || clean === "espanol" || clean === "español") return "es";
+  if (clean === "french" || clean === "français") return "fr";
+  if (clean === "german" || clean === "deutsch") return "de";
+  if (clean === "portuguese" || clean === "português") return "pt";
+  if (clean === "chinese" || clean === "mandarin") return "zh";
+  if (clean === "korean") return "ko";
+  if (clean === "vietnamese") return "vi";
+  return "en";
+}
+
+function extractAiText(res) {
+  if (!res) return "";
+  if (typeof res === "string") return res.trim();
+  if (typeof res.translated_text === "string") return res.translated_text.trim();
+  if (typeof res.response === "string") return res.response.trim();
+  if (res.choices && res.choices[0] && res.choices[0].message && typeof res.choices[0].message.content === "string") {
+    return res.choices[0].message.content.trim();
+  }
+  return "";
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode.apply(null, sub);
+  }
+  return btoa(binary);
+}
+
+async function translateCaption(env, text, targetLang, sourceLang = "en") {
+  const langCode = normalizeLanguage(targetLang);
+  const srcCode = sourceLang === "auto" ? "en" : normalizeLanguage(sourceLang);
+  if (!text || langCode === srcCode || !env || !env.AI) return text;
+  const langMeta = SUPPORTED_LANGUAGES[langCode];
+  const srcMeta = SUPPORTED_LANGUAGES[srcCode] || SUPPORTED_LANGUAGES.en;
+  if (!langMeta) return text;
+
+  // Fast path: dedicated neural MT model for M2M100-supported languages (bidirectional)
+  if (langMeta.m2m && srcMeta.m2m) {
+    try {
+      const m2mRes = await Promise.race([
+        env.AI.run("@cf/meta/m2m100-1.2b", {
+          text,
+          source_lang: srcMeta.m2m,
+          target_lang: langMeta.m2m
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("M2M_TIMEOUT")), 3500))
+      ]);
+      const translated = extractAiText(m2mRes);
+      if (translated && translated.length > 0) {
+        return translated;
+      }
+    } catch (err) {
+      console.warn(`M2M100 translation failed (${srcCode}->${langCode}), falling back to LLM:`, err.message || err);
+    }
+  }
+
+  // Fallback path: fast 8B model first to eliminate 10-37s tail stalls, 70B second
+  const llmModels = ["@cf/meta/llama-3.1-8b-instruct-fp8", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
+  const systemPrompt = `You are a real-time live speech translator. Translate the ${srcMeta.name} transcript accurately and naturally into ${langMeta.name}. Output ONLY the translated text—no quotes, no explanations, no prefixes.`;
+
+  for (const model of llmModels) {
+    try {
+      const res = await Promise.race([
+        env.AI.run(model, {
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: text }
+          ],
+          max_tokens: 256,
+          temperature: 0.1
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("LLM_TRANSLATE_TIMEOUT")), 2800))
+      ]);
+      let out = extractAiText(res);
+      if (out) {
+        out = out.replace(/^["'“”]+|["'“”]+$/g, "").trim();
+        if (out.length > 0) return out;
+      }
+    } catch (err) {
+      console.warn(`LLM translation failed (${model}, ${srcCode}->${langCode}):`, err.message || err);
+    }
+  }
+
+  return text;
 }
 
 async function runWorkersAi(env, prompt, maxTokens = 512) {
@@ -444,6 +575,37 @@ export class CaptionDurableObject {
     this.d1ContextFetchedAt = 0;
     this.overlayStyle = "broadcast";
     this.overlayScale = 1.0;
+    this.sourceLanguage = "en";
+    this.targetLanguage = "es";
+    this.contextPreset = "general";
+    this.customContext = "";
+
+    this.state.blockConcurrencyWhile(async () => {
+      try {
+        const saved = await this.state.storage.get("room_config");
+        if (saved && typeof saved === "object") {
+          if (saved.overlayStyle) this.overlayStyle = saved.overlayStyle;
+          if (typeof saved.overlayScale === "number") this.overlayScale = saved.overlayScale;
+          if (saved.sourceLanguage) this.sourceLanguage = saved.sourceLanguage === "auto" ? "auto" : normalizeLanguage(saved.sourceLanguage);
+          if (saved.targetLanguage) this.targetLanguage = normalizeLanguage(saved.targetLanguage);
+          if (saved.contextPreset) this.contextPreset = normalizeContextPreset(saved.contextPreset);
+          if (typeof saved.customContext === "string") this.customContext = saved.customContext;
+          if (saved.currentMode === "worship" || saved.currentMode === "sermon") this.currentMode = saved.currentMode;
+        }
+      } catch (_) {}
+    });
+  }
+
+  persistRoomConfig() {
+    this.state.storage.put("room_config", {
+      overlayStyle: this.overlayStyle,
+      overlayScale: this.overlayScale,
+      sourceLanguage: this.sourceLanguage,
+      targetLanguage: this.targetLanguage,
+      contextPreset: this.contextPreset,
+      customContext: this.customContext,
+      currentMode: this.currentMode
+    }).catch(() => {});
   }
 
   getRecentScriptureHint() {
@@ -556,8 +718,8 @@ export class CaptionDurableObject {
   async fetch(request) {
     const url = new URL(request.url);
 
-    // Dynamic Tenant Resolution from query param, header, or URL hostname
-    const reqTenant = url.searchParams.get("tenant") || request.headers.get("X-Tenant-ID");
+    // Dynamic Tenant Resolution from room, tenant query param, or header
+    const reqTenant = url.searchParams.get("room") || url.searchParams.get("tenant") || request.headers.get("X-Tenant-ID");
     if (reqTenant && reqTenant.trim()) {
       this.tenantId = reqTenant.trim().toLowerCase();
     }
@@ -566,17 +728,33 @@ export class CaptionDurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.state.acceptWebSocket(server);
+      const reqLang = url.searchParams.get("lang");
+      const socketLang = reqLang ? normalizeLanguage(reqLang) : null;
+      const socketRole = (url.searchParams.get("role") || "overlay").toLowerCase();
+      try {
+        if (typeof server.serializeAttachment === "function") {
+          server.serializeAttachment({ lang: socketLang, role: socketRole });
+        }
+      } catch (_) {}
+      const effectiveLang = socketLang || this.targetLanguage || "es";
       server.send(JSON.stringify({
         type: "status",
-        text: "Connected to Spoken Light Edge",
+        text: "Connected to Spoken Light Live Translator",
         tenantId: this.tenantId,
         mode: this.currentMode,
         isRecording: this.isRecordingArchive,
         sermonId: this.currentSermonId,
         currentChapter: this.currentChapterTitle,
         overlayStyle: this.overlayStyle,
-        overlayScale: this.overlayScale
+        overlayScale: this.overlayScale,
+        sourceLanguage: this.sourceLanguage,
+        targetLanguage: this.targetLanguage,
+        socketLanguage: effectiveLang,
+        contextPreset: this.contextPreset,
+        customContext: this.customContext,
+        supportedLanguages: Object.values(SUPPORTED_LANGUAGES)
       }));
+      this.broadcastViewerStats();
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -585,6 +763,8 @@ export class CaptionDurableObject {
       return new Response(JSON.stringify({
         tenantId: this.tenantId,
         mode: this.currentMode,
+        sourceLanguage: this.sourceLanguage,
+        targetLanguage: this.targetLanguage,
         activeSockets: sockets,
         isRecording: this.isRecordingArchive,
         currentSermonId: this.currentSermonId,
@@ -618,7 +798,13 @@ export class CaptionDurableObject {
         let body = {};
         try { body = await request.json(); } catch(e) {}
         const sermonId = "sermon_" + Date.now();
-        const title = (body.title && body.title.trim()) || "Sunday Morning Service";
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+        let title = (body.title && body.title.trim()) || "Sunday Morning Service";
+        if (!title.includes(String(now.getFullYear()))) {
+          title = `${title} - ${dateStr} (${timeStr})`;
+        }
         const speaker = (body.speaker && body.speaker.trim()) || "Pastor J";
         const tenant = (body.tenant_id && body.tenant_id.trim()) || this.tenantId || "calvary";
         this.tenantId = tenant;
@@ -1002,6 +1188,12 @@ export class CaptionDurableObject {
 
     if (url.pathname === "/api/transcribe" && request.method === "POST") {
       try {
+        if (this.currentMode === "worship") {
+          return new Response(JSON.stringify({ ok: true, text: "", paused: true }), {
+            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+          });
+        }
+
         const wavBuffer = await request.arrayBuffer();
         if (!wavBuffer || wavBuffer.byteLength < 1000) {
           return new Response(JSON.stringify({ ok: false, error: "Empty or invalid WAV buffer" }), {
@@ -1019,42 +1211,64 @@ export class CaptionDurableObject {
           } catch (_) {}
         }
 
-        // 2. Refresh D1 Lexicon Context with 5-minute cache TTL
-        const nowMs = Date.now();
-        if (!this.d1Context || (nowMs - (this.d1ContextFetchedAt || 0)) > 300000) {
+        // 2. Determine active vocabulary preset (general, church, community) + optional custom keywords
+        const reqPresetHeader = request.headers.get("X-Context-Preset");
+        const activePreset = reqPresetHeader ? normalizeContextPreset(reqPresetHeader) : (this.contextPreset || "general");
+        const reqCustomHeader = request.headers.get("X-Custom-Context") || "";
+        let customKeywords = this.customContext || "";
+        if (reqCustomHeader) {
           try {
-            const res = await this.env.DB.prepare("SELECT COALESCE(context_string, theological_context) AS context_string FROM context LIMIT 1").first();
-            this.d1Context = res ? (res.context_string || res.theological_context) : "Gospel, Christ, Bible";
-            this.d1ContextFetchedAt = nowMs;
-          } catch (e) {
-            if (!this.d1Context) this.d1Context = "Gospel, Christ, Bible";
-          }
+            customKeywords = decodeURIComponent(escape(atob(reqCustomHeader))).trim();
+          } catch (_) {}
         }
 
-        // 3. Build optimized Whisper initial prompt with dynamic scripture biasing
-        const baseTheology = "Calvary Baptist Church sermon by Pastor J: Holy Bible, Scripture, Gospel, Jesus Christ, Holy Spirit, Faith, Grace, Salvation, King of Kings, Old Testament, New Testament, Epistle of James, tongue, bridle, righteousness, grapevine, fig tree, chapter, verse.";
-        const homophoneBiasing = " God doesn't demand perfection, He demands progress; the tongue reveals the heart; bridle the whole body; transform the tongue; Matthew 18:6 millstone; James 1:19.";
-        const scriptureHint = this.getRecentScriptureHint();
+        // 3. Build optimized Whisper initial prompt based on active preset
+        const presetBase = (CONTEXT_PRESETS[activePreset] || CONTEXT_PRESETS.general).prompt;
+        const scriptureHint = activePreset === "church" ? this.getRecentScriptureHint() : "";
         const promptScripture = scriptureHint ? ` Scripture: ${scriptureHint}.` : "";
-        const promptLexicon = this.d1Context ? ` ${this.d1Context}.` : "";
+        const promptCustom = customKeywords ? ` Vocabulary: ${customKeywords}.` : "";
         const historicalMemory = slidingContext ? ` Previous: ${slidingContext}` : "";
-        const fullInitialPrompt = `${baseTheology}${homophoneBiasing}${promptScripture}${promptLexicon}${historicalMemory}`.slice(0, 800);
+        const fullInitialPrompt = `${presetBase}${promptScripture}${promptCustom}${historicalMemory}`.slice(0, 800);
 
-        // 4. Run Whisper AI inference on clean WAV
-        const audioArray = Array.from(new Uint8Array(wavBuffer));
+        // 4. Run Whisper Large v3 Turbo using required Base64 string schema + VAD filter
+        const reqSourceParam = url.searchParams.get("sourceLang") || request.headers.get("X-Source-Language");
+        const activeSourceLang = reqSourceParam
+          ? (reqSourceParam.trim().toLowerCase() === "auto" ? "auto" : normalizeLanguage(reqSourceParam))
+          : (this.sourceLanguage || "en");
+
+        const tWhisper0 = Date.now();
+        const audioBase64 = arrayBufferToBase64(wavBuffer);
         let response;
+        let whisperModel = "@cf/openai/whisper-large-v3-turbo";
+        const turboPayload = {
+          audio: audioBase64,
+          vad_filter: true,
+          condition_on_previous_text: false,
+          no_speech_threshold: 0.6,
+          initial_prompt: fullInitialPrompt
+        };
+        if (activeSourceLang !== "auto") {
+          turboPayload.language = activeSourceLang;
+        }
         try {
           response = await Promise.race([
-            this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: audioArray, initial_prompt: fullInitialPrompt }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("AI_TURBO_TIMEOUT")), 3500))
+            this.env.AI.run("@cf/openai/whisper-large-v3-turbo", turboPayload),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("AI_TURBO_TIMEOUT")), 6000))
           ]);
         } catch (e1) {
+          console.warn("Whisper Turbo fallback triggered:", e1?.message || e1);
+          whisperModel = "@cf/openai/whisper";
           try {
-            response = await this.env.AI.run("@cf/openai/whisper", { audio: audioArray, initial_prompt: fullInitialPrompt });
+            const audioArray = Array.from(new Uint8Array(wavBuffer));
+            response = await this.env.AI.run("@cf/openai/whisper", { audio: audioArray });
           } catch (e2) {
             console.error("Whisper inference error:", e1?.message, e2?.message);
           }
         }
+        const whisperMs = Date.now() - tWhisper0;
+        const detectedSourceLang = (response && response.transcription_info && response.transcription_info.language)
+          ? normalizeLanguage(response.transcription_info.language)
+          : (activeSourceLang === "auto" ? "en" : activeSourceLang);
 
         if (response && response.text) {
           const rawText = response.text.trim();
@@ -1095,24 +1309,20 @@ export class CaptionDurableObject {
             }
           }
 
-          if (this.currentMode === "worship") {
-            return new Response(JSON.stringify({ ok: true, text: "", mode: "worship" }), {
-              headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-            });
-          }
 
           if (!isHallucinationOrProfane(rawText)) {
-            let captionText = formatCaption(rawText);
+            let captionText = formatCaption(rawText, activePreset);
             if (captionText.length > 0) {
               this.lastTranscription = captionText;
               this.lastTranscriptionTime = Date.now();
 
-              // 5. Broadcast transcript back to active WebSocket listeners (OBS & booth teleprompter)
-              this.broadcast({
-                type: "caption",
-                text: captionText,
-                timestamp: this.lastTranscriptionTime
-              });
+              // 5. Translate (if target differs from spoken source) and broadcast to active WebSocket listeners
+              const reqLangParam = url.searchParams.get("lang") || request.headers.get("X-Target-Language");
+              const primaryLang = reqLangParam ? normalizeLanguage(reqLangParam) : (this.targetLanguage || "es");
+              const tTrans0 = Date.now();
+              const translations = await this.broadcastTranslatedCaption(captionText, this.lastTranscriptionTime, primaryLang, detectedSourceLang);
+              const translateMs = Date.now() - tTrans0;
+              const primaryText = translations[primaryLang] || captionText;
 
               // 6. Record to D1 if sermon archive recording is active
               if (this.isRecordingArchive && this.currentSermonId) {
@@ -1164,14 +1374,23 @@ export class CaptionDurableObject {
                 }
               }
 
-              return new Response(JSON.stringify({ ok: true, text: captionText }), {
+              return new Response(JSON.stringify({
+                ok: true,
+                text: primaryText,
+                sourceText: captionText,
+                sourceLanguage: detectedSourceLang,
+                language: primaryLang,
+                whisperModel,
+                whisperMs,
+                translateMs
+              }), {
                 headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
               });
             }
           }
         }
 
-        return new Response(JSON.stringify({ ok: true, text: "" }), {
+        return new Response(JSON.stringify({ ok: true, text: "", whisperModel, whisperMs }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
         });
       } catch (err) {
@@ -1208,6 +1427,79 @@ export class CaptionDurableObject {
     }
   }
 
+  getSocketMeta(socket) {
+    try {
+      if (typeof socket.deserializeAttachment === "function") {
+        const meta = socket.deserializeAttachment();
+        if (meta) return meta;
+      }
+    } catch (_) {}
+    return { lang: null, role: "overlay" };
+  }
+
+  getSocketLanguage(socket) {
+    const meta = this.getSocketMeta(socket);
+    if (meta && meta.lang) return normalizeLanguage(meta.lang);
+    return this.targetLanguage || "es";
+  }
+
+  broadcastViewerStats() {
+    const sockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
+    const byLanguage = {};
+    let totalViewers = 0;
+    let totalOverlays = 0;
+    for (const socket of sockets) {
+      const meta = this.getSocketMeta(socket);
+      const role = meta.role || "overlay";
+      if (role === "booth") continue;
+      if (role === "overlay") totalOverlays++;
+      totalViewers++;
+      const lang = this.getSocketLanguage(socket);
+      byLanguage[lang] = (byLanguage[lang] || 0) + 1;
+    }
+    this.broadcast({
+      type: "viewer_stats",
+      totalViewers,
+      totalOverlays,
+      byLanguage
+    });
+  }
+
+  async broadcastTranslatedCaption(sourceText, timestamp, extraLang = null, sourceLang = "en") {
+    const srcLang = sourceLang === "auto" ? "en" : normalizeLanguage(sourceLang);
+    const sockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
+    const neededLangs = new Set([this.targetLanguage || "es"]);
+    if (extraLang) neededLangs.add(normalizeLanguage(extraLang));
+    for (const socket of sockets) {
+      neededLangs.add(this.getSocketLanguage(socket));
+    }
+
+    const translations = { [srcLang]: sourceText };
+    const langsToTranslate = Array.from(neededLangs).filter(l => l !== srcLang);
+    if (langsToTranslate.length > 0) {
+      await Promise.all(langsToTranslate.map(async (lang) => {
+        translations[lang] = await translateCaption(this.env, sourceText, lang, srcLang);
+      }));
+    }
+
+    for (const socket of sockets) {
+      const lang = this.getSocketLanguage(socket);
+      const text = translations[lang] || sourceText;
+      try {
+        socket.send(JSON.stringify({
+          type: "caption",
+          text,
+          sourceText,
+          sourceLanguage: srcLang,
+          language: lang,
+          timestamp
+        }));
+      } catch (e) {}
+    }
+
+    return translations;
+  }
+
   async webSocketMessage(ws, message) {
     if (typeof message === "string") {
       if (message === "ping") {
@@ -1226,13 +1518,70 @@ export class CaptionDurableObject {
             this.lastTranscription = "";
             this.broadcast({ type: "clear", reason: "worship_mode" });
           }
+          this.persistRoomConfig();
           this.broadcast({ type: "mode_change", mode: this.currentMode });
           return;
         }
 
         if (cmd.type === "test_caption") {
-          const testText = cmd.text || "This is a live test broadcast subtitle from Spoken Light.";
-          this.broadcast({ type: "caption", text: testText, timestamp: Date.now() });
+          const srcLang = cmd.sourceLanguage ? normalizeLanguage(cmd.sourceLanguage) : (this.sourceLanguage === "auto" ? "en" : (this.sourceLanguage || "en"));
+          const defaultSample = srcLang === "es"
+            ? "Hola a todos, esta es una prueba de traducción en vivo con Spoken Light."
+            : "Hello everyone, live speech translation is now running on Spoken Light.";
+          const testText = cmd.text || defaultSample;
+          await this.broadcastTranslatedCaption(testText, Date.now(), this.targetLanguage, srcLang);
+          return;
+        }
+
+        if (cmd.type === "set_source_language") {
+          const raw = (cmd.language || "en").trim().toLowerCase();
+          this.sourceLanguage = raw === "auto" ? "auto" : normalizeLanguage(raw);
+          this.persistRoomConfig();
+          this.broadcast({
+            type: "source_language_change",
+            language: this.sourceLanguage
+          });
+          return;
+        }
+
+        if (cmd.type === "set_language") {
+          const nextLang = normalizeLanguage(cmd.language);
+          this.targetLanguage = nextLang;
+          this.persistRoomConfig();
+          const langMeta = SUPPORTED_LANGUAGES[nextLang] || SUPPORTED_LANGUAGES.es;
+          this.broadcast({
+            type: "language_change",
+            language: nextLang,
+            name: langMeta.name,
+            native: langMeta.native
+          });
+          this.broadcastViewerStats();
+          return;
+        }
+
+        if (cmd.type === "set_context_preset") {
+          this.contextPreset = normalizeContextPreset(cmd.preset);
+          if (typeof cmd.customContext === "string") {
+            this.customContext = cmd.customContext.trim().slice(0, 300);
+          }
+          this.persistRoomConfig();
+          this.broadcast({
+            type: "context_preset_change",
+            preset: this.contextPreset,
+            customContext: this.customContext
+          });
+          return;
+        }
+
+        if (cmd.type === "set_socket_language") {
+          const sockLang = cmd.language ? normalizeLanguage(cmd.language) : null;
+          const prevMeta = this.getSocketMeta(ws);
+          try {
+            if (typeof ws.serializeAttachment === "function") {
+              ws.serializeAttachment({ lang: sockLang, role: prevMeta.role || "viewer" });
+            }
+          } catch (_) {}
+          this.broadcastViewerStats();
           return;
         }
 
@@ -1245,6 +1594,7 @@ export class CaptionDurableObject {
         if (cmd.type === "set_overlay_style") {
           if (cmd.style) this.overlayStyle = cmd.style;
           if (typeof cmd.scale === "number") this.overlayScale = cmd.scale;
+          this.persistRoomConfig();
           this.broadcast({
             type: "overlay_style",
             style: this.overlayStyle,
@@ -1270,7 +1620,13 @@ export class CaptionDurableObject {
             this.tablesEnsured = true;
           }
           const sermonId = "sermon_" + Date.now();
-          const title = (cmd.title && cmd.title.trim()) || "Sunday Morning Service";
+          const now = new Date();
+          const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+          let title = (cmd.title && cmd.title.trim()) || "Sunday Morning Service";
+          if (!title.includes(String(now.getFullYear()))) {
+            title = `${title} - ${dateStr} (${timeStr})`;
+          }
           const speaker = (cmd.speaker && cmd.speaker.trim()) || "Pastor J";
           const nowIso = new Date().toISOString().slice(0, 10);
 
@@ -1492,8 +1848,12 @@ export class CaptionDurableObject {
     }
   }
 
-  async webSocketClose(ws) {}
-  async webSocketError(ws) {}
+  async webSocketClose(ws) {
+    this.broadcastViewerStats();
+  }
+  async webSocketError(ws) {
+    this.broadcastViewerStats();
+  }
 
 
 }
@@ -1753,6 +2113,40 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       return new Response(null, { status: 204 });
     }
 
+    // Direct API: Live Caption Translation Diagnostic / Preview
+    if (url.pathname === "/api/translate" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const text = (body.text || "").trim();
+        const lang = normalizeLanguage(body.language || body.lang || "es");
+        const srcLang = normalizeLanguage(body.sourceLanguage || body.source_lang || "en");
+        if (!text) {
+          return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: "text required" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
+          }));
+        }
+        const t0 = Date.now();
+        const translated = await translateCaption(env, text, lang, srcLang);
+        return sanitizeResponseHeaders(new Response(JSON.stringify({
+          ok: true,
+          sourceText: text,
+          sourceLanguage: srcLang,
+          text: translated,
+          language: lang,
+          latencyMs: Date.now() - t0
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        }));
+      } catch (err) {
+        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        }));
+      }
+    }
+
     // Direct API: Church Sound Booth Authentication
     if (url.pathname === "/api/auth/church" && request.method === "POST") {
       try {
@@ -1889,6 +2283,9 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
     }
 
     // Role-Based UI Slice URL Routing
+    if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
+      return sanitizeResponseHeaders(new Response("Not Found", { status: 404 }));
+    }
     let assetUrl = new URL(request.url);
     if (url.pathname === "/") {
       assetUrl.pathname = "/index.html";
@@ -1902,6 +2299,11 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
     }
     if (url.pathname === "/overlay") {
       assetUrl.pathname = "/overlay.html";
+      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
+      return sanitizeResponseHeaders(assetRes);
+    }
+    if (url.pathname === "/live" || url.pathname === "/listen") {
+      assetUrl.pathname = "/live.html";
       const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
       return sanitizeResponseHeaders(assetRes);
     }

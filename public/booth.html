@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Spoken Light - Sound Booth Console</title>
+  <title>Spoken Light — Live Audio Translator Console</title>
   <style>
     :root {
-      --bg: #090d16;
-      --card-bg: #111827;
-      --card-border: #1f2937;
+      --bg: #070b14;
+      --card-bg: #0f172a;
+      --card-border: #1e293b;
       --accent: #3b82f6;
-      --accent-hover: #2563eb;
+      --emerald: #10b981;
       --gold: #f59e0b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
       --danger: #dc2626;
       --success: #16a34a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 24px 16px;
+      padding: 20px 16px 40px 16px;
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -31,10 +31,10 @@
     }
     .container {
       width: 100%;
-      max-width: 860px;
+      max-width: 900px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
     .header-bar {
       display: flex;
@@ -47,18 +47,19 @@
     }
     .title-group h1 {
       margin: 0;
-      font-size: 1.4rem;
+      font-size: 1.38rem;
       font-weight: 800;
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
-    .badge-slice {
-      background: #1e3a8a;
-      color: #93c5fd;
-      font-size: 0.75rem;
+    .badge-room {
+      background: #064e3b;
+      color: #6ee7b7;
+      font-size: 0.72rem;
       font-weight: 800;
-      padding: 3px 8px;
+      padding: 3px 9px;
       border-radius: 6px;
       letter-spacing: 0.05em;
       text-transform: uppercase;
@@ -66,24 +67,40 @@
     .card {
       background: var(--card-bg);
       border-radius: 14px;
-      padding: 22px;
+      padding: 20px;
       border: 1px solid var(--card-border);
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    }
+    .subcard {
+      background: #09101f;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .subcard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
     }
     .btn-main {
       width: 100%;
-      padding: 22px;
-      font-size: 1.35rem;
+      padding: 20px;
+      font-size: 1.3rem;
       font-weight: 800;
       border: none;
       border-radius: 12px;
       cursor: pointer;
       color: white;
       background: var(--success);
-      box-shadow: 0 4px 20px rgba(22, 163, 74, 0.4);
+      box-shadow: 0 4px 20px rgba(22, 163, 74, 0.38);
       transition: all 0.15s ease;
       display: flex;
       align-items: center;
@@ -94,208 +111,193 @@
     .btn-main:hover { filter: brightness(1.1); }
     .btn-main.running {
       background: var(--danger);
-      box-shadow: 0 4px 20px rgba(220, 38, 38, 0.4);
+      box-shadow: 0 4px 20px rgba(220, 38, 38, 0.42);
     }
-    .btn-mode-select {
-      padding: 16px;
-      font-size: 1.05rem;
-      font-weight: 800;
-      border: 2px solid #334155;
-      border-radius: 10px;
-      cursor: pointer;
-      color: #94a3b8;
-      background: #1e293b;
-      transition: all 0.15s ease;
-      user-select: none;
+    .tally-pad-container {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-    .btn-mode-select:hover { filter: brightness(1.1); }
-    .btn-mode-select.active-preach {
-      background: #16a34a;
-      color: #ffffff;
-      border-color: #22c55e;
-      box-shadow: 0 0 16px rgba(34, 197, 94, 0.4);
-    }
-    .btn-mode-select.active-worship {
-      background: #d97706;
-      color: #ffffff;
-      border-color: #f59e0b;
-      box-shadow: 0 0 16px rgba(245, 158, 11, 0.4);
-    }
-    .status-banner {
+      gap: 12px;
       width: 100%;
-      padding: 10px 16px;
-      border-radius: 8px;
-      font-size: 0.88rem;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      box-sizing: border-box;
-      transition: all 0.2s ease;
-    }
-    .status-banner.live {
-      background: rgba(22, 163, 74, 0.15);
-      border: 1px solid rgba(34, 197, 94, 0.4);
-      color: #4ade80;
-    }
-    .status-banner.muted {
-      background: rgba(217, 119, 6, 0.15);
-      border: 1px solid rgba(245, 158, 11, 0.4);
-      color: #fbbf24;
-    }
-    .status-banner.auto-muted {
-      background: rgba(147, 51, 234, 0.15);
-      border: 1px solid rgba(168, 85, 247, 0.5);
-      color: #c084fc;
-    }
-    .archive-card {
-      background: #0d1527;
-      border: 1px solid #1e3a8a;
-      border-radius: 14px;
-      padding: 18px 22px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    .archive-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    .switch {
-      position: relative;
-      display: inline-block;
-      width: 52px;
-      height: 28px;
-    }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider {
-      position: absolute;
-      cursor: pointer;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background-color: #374151;
-      transition: .25s;
-      border-radius: 28px;
-    }
-    .slider:before {
-      position: absolute;
-      content: "";
-      height: 20px;
-      width: 20px;
-      left: 4px;
-      bottom: 4px;
-      background-color: white;
-      transition: .25s;
-      border-radius: 50%;
-    }
-    input:checked + .slider { background-color: var(--accent); }
-    input:checked + .slider:before { transform: translateX(24px); }
-    
-    .archive-meta-inputs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
     }
     @media (max-width: 600px) {
-      .archive-meta-inputs { grid-template-columns: 1fr; }
+      .tally-pad-container { flex-direction: column; }
     }
+    .tally-pad {
+      flex: 1;
+      padding: 15px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      border: 2px solid #1e293b;
+      background: #080d18;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      user-select: none;
+      transition: all 0.2s ease;
+    }
+    .tally-pad:hover { border-color: #334155; }
+    .tally-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1rem;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+    .tally-sub {
+      font-size: 0.74rem;
+      font-weight: 600;
+      opacity: 0.8;
+      text-transform: uppercase;
+    }
+    .tally-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #475569;
+    }
+    .tally-pad.active-live {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.24) 0%, rgba(185, 28, 28, 0.14) 100%);
+      border-color: #ef4444;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.35);
+      color: #ffffff;
+    }
+    .tally-pad.active-live .tally-dot { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+    .tally-pad.active-live .tally-header { color: #fca5a5; }
+    .tally-pad.active-paused {
+      background: linear-gradient(180deg, rgba(217, 119, 6, 0.24) 0%, rgba(180, 83, 9, 0.14) 100%);
+      border-color: #f59e0b;
+      box-shadow: 0 0 24px rgba(217, 119, 6, 0.35);
+      color: #ffffff;
+    }
+    .tally-pad.active-paused .tally-dot { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; }
+    .tally-pad.active-paused .tally-header { color: #fde68a; }
+
     input[type="text"], select {
-      background: #080c18;
-      border: 1px solid var(--card-border);
+      background: #060a13;
+      border: 1px solid #334155;
       border-radius: 8px;
       color: #fff;
-      padding: 10px 14px;
-      font-size: 0.95rem;
+      padding: 10px 12px;
+      font-size: 0.92rem;
       width: 100%;
     }
-    input:focus, select:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-    .hud-recording {
-      display: none;
-      background: rgba(220, 38, 38, 0.12);
-      border: 1px solid rgba(220, 38, 38, 0.4);
-      border-radius: 10px;
-      padding: 14px 18px;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .hud-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .rec-indicator {
+    input:focus, select:focus { outline: none; border-color: var(--emerald); }
+
+    .btn-action {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 0.85rem;
-      font-weight: 800;
-      color: #ef4444;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      transition: all 0.15s ease;
     }
-    .dot-pulse {
-      width: 10px;
-      height: 10px;
-      background-color: #ef4444;
-      border-radius: 50%;
-      animation: pulse 1.2s infinite ease-in-out;
+    .btn-action:hover { background: #334155; color: #fff; }
+    .btn-emerald {
+      background: #065f46;
+      border-color: #10b981;
+      color: #ffffff;
     }
-    @keyframes pulse {
-      0% { transform: scale(0.9); opacity: 0.6; }
-      50% { transform: scale(1.3); opacity: 1; }
-      100% { transform: scale(0.9); opacity: 0.6; }
-    }
-    .chapter-pill {
-      background: #1e293b;
-      border: 1px solid #334155;
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      color: #60a5fa;
+    .btn-emerald:hover { background: #047857; }
+
+    .lang-grid {
       display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
     }
-    .scripture-pill {
-      background: rgba(245, 158, 11, 0.15);
-      border: 1px solid rgba(245, 158, 11, 0.4);
-      color: #f59e0b;
-      padding: 2px 10px;
-      border-radius: 16px;
-      font-size: 0.78rem;
-      font-weight: 700;
+    .choice-btn {
+      background: #0d1527;
+      border: 1.5px solid #1f2937;
+      border-radius: 10px;
+      padding: 11px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 3px;
+      transition: all 0.15s ease;
+      color: #cbd5e1;
+      user-select: none;
     }
+    .choice-btn:hover { background: #1e293b; border-color: #3b82f6; color: #ffffff; }
+    .choice-btn.active {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: #10b981;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.3);
+      color: #ffffff;
+    }
+    .choice-btn.style-choice.active {
+      background: rgba(59, 130, 246, 0.22);
+      border-color: #3b82f6;
+      box-shadow: 0 0 14px rgba(59, 130, 246, 0.35);
+    }
+    .choice-title { font-size: 0.9rem; font-weight: 800; color: #f8fafc; }
+    .choice-desc { font-size: 0.7rem; color: #94a3b8; }
+
     .teleprompter-box {
-      background: #050811;
-      border: 2px solid #3b82f6;
+      background: #04070f;
+      border: 2px solid #10b981;
       border-radius: 12px;
-      padding: 24px;
-      min-height: 160px;
+      padding: 20px 22px;
+      min-height: 155px;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      box-shadow: 0 0 24px rgba(59, 130, 246, 0.12);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.12);
     }
     .teleprompter-label {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 800;
-      color: #60a5fa;
+      color: #6ee7b7;
       letter-spacing: 0.05em;
       text-transform: uppercase;
-      margin-bottom: 8px;
     }
+    .watermark-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .watermark-badge.live {
+      background: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(239, 68, 68, 0.6);
+      color: #fca5a5;
+    }
+    .watermark-badge.muted {
+      background: rgba(217, 119, 6, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fde68a;
+    }
+    .pause-notice {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(217, 119, 6, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #fde68a;
+      margin: 8px 0;
+    }
+    .pause-notice.visible { display: flex; }
+
     .vu-meter-bar {
       height: 8px;
       background: #1f2937;
@@ -308,99 +310,89 @@
       background: #22c55e;
       transition: width 0.05s ease-out;
     }
-    .btn-action {
-      background: #1f2937;
+    .booth-style-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+    }
+    .preset-row {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+    @media (max-width: 640px) {
+      .preset-row { grid-template-columns: 1fr; }
+    }
+    .stats-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      padding: 10px 14px;
+      background: #060a13;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+    }
+    .pill-badge {
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: #065f46;
+      color: #6ee7b7;
+      letter-spacing: 0.04em;
+    }
+    details.collapsible summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 0.95rem;
       color: #e2e8f0;
-      border: 1px solid #374151;
-      padding: 8px 14px;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
     }
-    .btn-action:hover { background: #374151; }
-    .btn-save-transcript {
-      background: #0f766e;
-      border: 1px solid #14b8a6;
-      color: #ffffff;
-      padding: 8px 14px;
-      border-radius: 6px;
-      font-size: 0.85rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.15s ease;
-    }
-    .btn-save-transcript:hover { background: #115e59; }
+    details.collapsible summary::-webkit-details-marker { display: none; }
     .toast {
       position: fixed;
       bottom: 24px;
       right: 24px;
       background: #16a34a;
       color: white;
-      padding: 12px 20px;
+      padding: 12px 18px;
       border-radius: 8px;
       font-weight: 700;
-      font-size: 0.95rem;
-      box-shadow: 0 6px 24px rgba(0,0,0,0.6);
+      font-size: 0.9rem;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
       z-index: 9999;
       display: none;
     }
-
-    /* OBS Caption Overlay Styling Card Controls */
-    .booth-style-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 10px;
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.85);
+      z-index: 9998;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
     }
-    .booth-style-btn {
-      background: #0d1527;
-      border: 1.5px solid #1f2937;
-      border-radius: 10px;
-      padding: 12px 8px;
-      cursor: pointer;
+    .modal-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
       display: flex;
       flex-direction: column;
+      gap: 14px;
       align-items: center;
-      text-align: center;
-      gap: 4px;
-      transition: all 0.15s ease;
-      color: #cbd5e1;
-      user-select: none;
-    }
-    .booth-style-btn:hover {
-      background: #1e293b;
-      border-color: #3b82f6;
-      color: #ffffff;
-    }
-    .booth-style-btn.active {
-      background: rgba(59, 130, 246, 0.22);
-      border-color: #3b82f6;
-      box-shadow: 0 0 16px rgba(59, 130, 246, 0.4);
-      color: #ffffff;
-    }
-    .style-btn-icon {
-      font-size: 1.25rem;
-    }
-    .style-btn-title {
-      font-size: 0.88rem;
-      font-weight: 800;
-      color: #f8fafc;
-      letter-spacing: 0.02em;
-    }
-    .style-btn-desc {
-      font-size: 0.70rem;
-      color: #94a3b8;
-      line-height: 1.2;
-    }
-    .booth-style-btn.active .style-btn-title {
-      color: #60a5fa;
     }
   </style>
 </head>
@@ -409,170 +401,124 @@
   <div class="container">
     <div class="header-bar">
       <div class="title-group">
-        <h1 id="boothHeading">🎙️ Spoken Light <span id="boothBadge" class="badge-slice">Live Calvary Broadcast</span></h1>
-        <div id="boothSubhead" style="font-size:0.85rem; color:var(--muted); margin-top:2px;">
-          Calvary Baptist Church • Sanctuary AV Soundboard Console
+        <h1>🌐 Spoken Light <span id="boothBadge" class="badge-room">Live Translator</span></h1>
+        <div id="boothSubhead" style="font-size:0.84rem; color:var(--muted); margin-top:2px;">
+          Real-Time Speech Translation Console • OBS Overlay &amp; Multi-Language Stream
         </div>
       </div>
-      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-        <button id="saveTranscriptBtn" class="btn-save-transcript">💾 Save Transcript (.txt)</button>
-        <a href="/sermons" class="btn-action">📖 Sermon Notes</a>
-        <button id="copyObsBtn" class="btn-action">📋 OBS Overlay Link</button>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button id="copyObsBtn" class="btn-action btn-emerald" type="button">📋 Copy OBS Overlay URL</button>
+        <button id="openReaderModalBtn" class="btn-action" type="button">🔗 Standalone Reader</button>
+        <button id="saveTranscriptBtn" class="btn-action" type="button">💾 Save Log (.txt)</button>
       </div>
     </div>
 
     <div class="card">
-      <div style="display:flex; gap:12px; flex-wrap:wrap;">
-        <button id="mainToggleBtn" class="btn-main" style="flex:1; min-width:260px;">
-          ▶ START LIVE CAPTIONS
-        </button>
+      <!-- START / STOP -->
+      <button id="mainToggleBtn" class="btn-main" type="button">
+        ▶ START LIVE TRANSLATION
+      </button>
+
+      <!-- ON-AIR / PAUSE ROCKER -->
+      <div class="tally-pad-container">
+        <div id="tallyLive" class="tally-pad active-live" role="button" tabindex="0" title="Shortcut: Press Space or P">
+          <div class="tally-header">
+            <div class="tally-dot"></div>
+            <span>🔴 ON-AIR : SPEAKING</span>
+          </div>
+          <div class="tally-sub">OBS Overlay &amp; Output Live</div>
+        </div>
+        <div id="tallyPause" class="tally-pad" role="button" tabindex="0" title="Shortcut: Press W">
+          <div class="tally-header">
+            <div class="tally-dot"></div>
+            <span>⏸ PAUSED : MUSIC / BREAK</span>
+          </div>
+          <div class="tally-sub">Clears Overlay • Prevents Singing Loops</div>
+        </div>
       </div>
 
-      <!-- SOUNDBOARD DUAL-STATE EXPLICIT CONTROLS -->
-      <div id="modeButtonGroup" style="display:none; flex-direction:column; gap:10px;">
-        <div style="display:flex; gap:12px; flex-wrap:wrap;">
-          <button id="preachingModeBtn" class="btn-mode-select active-preach" style="flex:1; min-width:240px;">
-            🎙️ PREACHING (LIVE CAPTIONS ON)
-          </button>
-          <button id="worshipModeBtn" class="btn-mode-select" style="flex:1; min-width:240px;">
-            🎵 WORSHIP / SINGING (MUTED)
-          </button>
-        </div>
-        <div id="worshipStatusBanner" class="status-banner live">
-          <span id="worshipBannerText">● LIVE BROADCAST: Pastor Preaching Captions Active</span>
-          <span id="worshipBannerBadge" style="font-size:0.75rem; opacity:0.85; font-weight:800;">AUTO-GUARD ON</span>
-        </div>
-      </div>
-
-      <!-- ARM SERMON ARCHIVE CARD - ARMED BY DEFAULT -->
-      <div class="archive-card">
-        <div class="archive-header">
+      <!-- LIVE OUTPUT LANGUAGE SELECTOR -->
+      <div class="subcard" style="border-color:#10b981; background:#071713;">
+        <div class="subcard-header">
           <div style="display:flex; align-items:center; gap:10px;">
-            <label class="switch">
-              <input type="checkbox" id="armArchiveToggle" checked>
-              <span class="slider"></span>
-            </label>
+            <span style="font-size:1.3rem;">🌐</span>
             <div>
-              <div style="font-size:0.98rem; font-weight:800; color:#ffffff;">Arm Sermon Archive (Cloud D1 & Chapter Slicing)</div>
-              <div style="font-size:0.78rem; color:var(--muted);">Captures transcript, auto-slices chapters by scripture & 5m marks, and generates pastor notes.</div>
+              <div style="font-size:0.96rem; font-weight:800; color:#ffffff;">Output Translation Language</div>
+              <div style="font-size:0.77rem; color:var(--muted);">Instant switch for OBS overlay &amp; console preview. Any extra overlay with <code>&amp;lang=...</code> runs in parallel.</div>
             </div>
           </div>
-          <div id="archiveArmedBadge" style="font-size:0.75rem; font-weight:800; padding:3px 10px; border-radius:20px; background:#1e3a8a; color:#93c5fd;">
-            ARMED FOR RECORDING
-          </div>
+          <div id="activeLangBadge" class="pill-badge">OUTPUT: ESPAÑOL (SPANISH)</div>
         </div>
 
-        <div id="archiveInputs" class="archive-meta-inputs" style="display:grid;">
-          <div>
-            <label style="font-size:0.78rem; font-weight:700; color:var(--muted); margin-bottom:4px; display:block;">Sermon Title:</label>
-            <input type="text" id="sermonTitleInput" value="Sunday Morning Service" placeholder="e.g. Walking by Faith">
+        <div class="lang-grid">
+          <button type="button" class="choice-btn lang-quick-btn active" data-lang="es" style="flex:1; min-width:120px;">
+            <span class="choice-title">🇪🇸 Español</span>
+            <span class="choice-desc">Live Spanish</span>
+          </button>
+          <button type="button" class="choice-btn lang-quick-btn" data-lang="en" style="flex:1; min-width:120px;">
+            <span class="choice-title">🇺🇸 English</span>
+            <span class="choice-desc">Original Only</span>
+          </button>
+          <div style="flex:1.2; min-width:170px;">
+            <select id="languageSelect" aria-label="Output Language">
+              <option value="es">🇪🇸 Spanish (Español)</option>
+              <option value="en">🇺🇸 English (Original)</option>
+              <option value="fr">🇫🇷 French (Français)</option>
+              <option value="de">🇩🇪 German (Deutsch)</option>
+              <option value="pt">🇧🇷 Portuguese (Português)</option>
+              <option value="zh">🇨🇳 Chinese (中文)</option>
+              <option value="ko">🇰🇷 Korean (한국어)</option>
+              <option value="vi">🇻🇳 Vietnamese (Tiếng Việt)</option>
+            </select>
           </div>
-          <div>
-            <label style="font-size:0.78rem; font-weight:700; color:var(--muted); margin-bottom:4px; display:block;">Speaker / Preacher:</label>
-            <input type="text" id="sermonSpeakerInput" value="Pastor J" placeholder="e.g. Pastor J">
-          </div>
+          <button type="button" id="copyLangObsBtn" class="btn-action" style="padding:10px 12px; white-space:nowrap;">
+            📋 Lock Lang URL
+          </button>
         </div>
 
-        <div id="archiveHud" class="hud-recording">
-          <div class="hud-row">
-            <div class="rec-indicator">
-              <div class="dot-pulse"></div>
-              <span>🔴 RECORDING ARCHIVE TO CLOUD D1</span>
-            </div>
-            <div id="recStopwatch" style="font-family:monospace; font-size:1.25rem; font-weight:800; color:#f8fafc;">00:00</div>
-          </div>
-          <div class="hud-row" style="margin-top:2px;">
-            <div style="font-size:0.88rem; color:var(--muted);">
-              Verbatim Captions: <span id="hudCaptionCount" style="color:#22c55e; font-weight:800;">0</span>
-            </div>
-            <div style="font-size:0.88rem; color:var(--muted);">
-              Total Words: <span id="hudWordCount" style="color:#60a5fa; font-weight:800;">0</span>
-            </div>
+        <div class="stats-strip">
+          <div id="viewerStatsLabel">📺 Connected Overlays / Viewers: <strong style="color:#f8fafc;">0</strong></div>
+          <div style="display:flex; gap:14px;">
+            <span>Lines: <strong id="hudCaptionCount" style="color:#22c55e;">0</strong></span>
+            <span>Words: <strong id="hudWordCount" style="color:#60a5fa;">0</strong></span>
           </div>
         </div>
       </div>
 
-      <div class="teleprompter-box">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <div class="teleprompter-label" style="margin-bottom:0;">OBS Livestream Teleprompter (Live Lower-Third Mirror)</div>
-          <button id="inlineSaveBtn" class="btn-action" style="padding:4px 10px; font-size:0.75rem;">💾 Download Log</button>
+      <!-- LIVE DUAL-MONITOR TELEPROMPTER -->
+      <div class="teleprompter-box" id="prompterBox">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+          <div class="teleprompter-label">Live Translated Output Monitor (OBS Mirror)</div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <div id="watermarkBadge" class="watermark-badge live">
+              <div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div>
+              <span>OBS OVERLAY : LIVE</span>
+            </div>
+            <button id="btnTestQuick" type="button" class="btn-action" style="padding:4px 10px; font-size:0.76rem; background:#1e3a8a; border-color:#3b82f6; color:#fff;">
+              ⚡ Test Translation
+            </button>
+          </div>
         </div>
+
+        <div id="prompterPauseNotice" class="pause-notice">
+          <span>⏸</span>
+          <span>PAUSED: OBS overlay is blank. Press Space or click ON-AIR when speaking resumes.</span>
+        </div>
+
         <div id="teleprompterStack" style="display:flex; flex-direction:column; gap:8px;">
-          <div id="adminLineTop" style="color:rgba(203,213,225,0.35); font-size:1.15rem; font-weight:500; line-height:1.35; display:none;"></div>
-          <div id="adminLineMid" style="color:rgba(226,232,240,0.70); font-size:1.45rem; font-weight:600; line-height:1.35; display:none;"></div>
+          <div id="adminLineTop" style="color:rgba(203,213,225,0.35); font-size:1.1rem; font-weight:500; line-height:1.35; display:none;"></div>
+          <div id="adminLineMid" style="color:rgba(226,232,240,0.70); font-size:1.4rem; font-weight:600; line-height:1.35; display:none;"></div>
           <div id="adminLineActive" style="color:#ffffff; font-size:1.85rem; font-weight:800; line-height:1.35;">
-            <span style="color:#64748b; font-weight:500; font-size:1.1rem; font-style:italic;">Click START above and speak into the soundboard mic. Live captions will stream here and into OBS.</span>
+            <span style="color:#64748b; font-weight:500; font-size:1.05rem; font-style:italic;">Click START above to translate live audio from your soundboard/mic into your selected language.</span>
           </div>
+          <div id="adminSourcePreview" style="color:#6ee7b7; font-size:0.88rem; font-weight:600; opacity:0.88; display:none; border-top:1px solid #1e293b; padding-top:6px; margin-top:2px;"></div>
         </div>
       </div>
 
-      <!-- OBS LIVESTREAM CAPTION OVERLAY STYLING CARD -->
-      <div class="archive-card" style="border-color:#3b82f6; background:#0b1120;">
-        <div class="archive-header">
-          <div style="display:flex; align-items:center; gap:10px;">
-            <span style="font-size:1.35rem;">📺</span>
-            <div>
-              <div style="font-size:0.98rem; font-weight:800; color:#ffffff;">OBS Stream Caption Overlay Styling</div>
-              <div style="font-size:0.78rem; color:var(--muted);">Select display preset and sizing for the live broadcast overlay. Syncs instantly to OBS in real-time.</div>
-            </div>
-          </div>
-          <div id="activeStyleBadge" style="font-size:0.75rem; font-weight:800; padding:4px 12px; border-radius:20px; background:#1e3a8a; color:#93c5fd; letter-spacing:0.04em;">
-            STYLE: BROADCAST (100%)
-          </div>
-        </div>
-
-        <!-- 5 Style Preset Buttons -->
-        <div class="booth-style-grid">
-          <button type="button" class="booth-style-btn active" data-style="broadcast">
-            <span class="style-btn-icon">📺</span>
-            <span class="style-btn-title">Broadcast</span>
-            <span class="style-btn-desc">Glass Capsule • 1–2 Lines</span>
-          </button>
-          <button type="button" class="booth-style-btn" data-style="subtitles">
-            <span class="style-btn-icon">🔲</span>
-            <span class="style-btn-title">Subtitles</span>
-            <span class="style-btn-desc">Classic CC Box • 2 Lines</span>
-          </button>
-          <button type="button" class="booth-style-btn" data-style="minimal">
-            <span class="style-btn-icon">🔤</span>
-            <span class="style-btn-title">Minimal</span>
-            <span class="style-btn-desc">Frameless ProPresenter</span>
-          </button>
-          <button type="button" class="booth-style-btn" data-style="single">
-            <span class="style-btn-icon">➖</span>
-            <span class="style-btn-title">Single-Line</span>
-            <span class="style-btn-desc">1-Line Compact Ticker</span>
-          </button>
-          <button type="button" class="booth-style-btn" data-style="crawl">
-            <span class="style-btn-icon">🚀</span>
-            <span class="style-btn-title">Kinetic Crawl</span>
-            <span class="style-btn-desc">5-Line Velocity Stack</span>
-          </button>
-        </div>
-
-        <!-- Scale & Test Stream Controls -->
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-top:6px; border-top:1px solid #1f2937;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:0.8rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em;">Font Size:</span>
-            <button type="button" id="btnScaleDown" class="btn-action" style="padding:4px 12px; font-size:0.9rem; font-weight:800;">A−</button>
-            <span id="scaleLabel" style="font-family:monospace; font-size:0.95rem; font-weight:800; color:#60a5fa; min-width:48px; text-align:center;">100%</span>
-            <button type="button" id="btnScaleUp" class="btn-action" style="padding:4px 12px; font-size:0.9rem; font-weight:800;">A+</button>
-            <button type="button" id="btnScaleReset" class="btn-action" style="padding:4px 10px; font-size:0.75rem;">Reset</button>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <button type="button" id="btnTestOverlayCaption" class="btn-action" style="background:#1e3a8a; border-color:#3b82f6; color:#ffffff; font-weight:700;">
-              ⚡ Test Caption in Stream
-            </button>
-            <button type="button" id="btnClearOverlayStream" class="btn-action" style="font-size:0.8rem;">
-              🧹 Clear Overlay
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div style="display:flex; flex-direction:column; gap:8px;">
-        <div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--muted);">
-          <span>Soundboard Input Device:</span>
+      <!-- AUDIO INPUT & VU METER -->
+      <div class="subcard">
+        <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--muted);">
+          <span style="font-weight:700; color:#e2e8f0;">🎤 Soundboard / Audio Input Device</span>
           <span id="micStatus">Mic: Inactive</span>
         </div>
         <select id="audioSelect">
@@ -582,90 +528,110 @@
           <div id="vuFill" class="vu-fill"></div>
         </div>
       </div>
+
+      <!-- VOCABULARY CONTEXT PRESET -->
+      <div class="subcard">
+        <div class="subcard-header">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Context</div>
+            <div style="font-size:0.75rem; color:var(--muted);">Helps Whisper spell domain terms, names, or topics accurately before translating.</div>
+          </div>
+        </div>
+        <div class="preset-row">
+          <select id="contextPresetSelect" aria-label="Speech Context Preset">
+            <option value="general">General / Live Event</option>
+            <option value="church">Church / Sermon</option>
+            <option value="community">School / Municipal / Community</option>
+          </select>
+          <input type="text" id="customContextInput" placeholder="Optional names or vocabulary (e.g. Wisconsin Rapids, keynote speaker name...)">
+        </div>
+      </div>
+
+      <!-- OBS OVERLAY STYLING (COLLAPSIBLE) -->
+      <details class="subcard collapsible" open>
+        <summary>
+          <span>📺 OBS Overlay Style &amp; Sizing</span>
+          <span id="activeStyleBadge" class="pill-badge" style="background:#1e3a8a; color:#93c5fd;">STYLE: BROADCAST (100%)</span>
+        </summary>
+        <div style="display:flex; flex-direction:column; gap:12px; margin-top:12px;">
+          <div class="booth-style-grid">
+            <button type="button" class="choice-btn style-choice active" data-style="broadcast">
+              <span class="choice-title">📺 Broadcast</span>
+              <span class="choice-desc">Glass Capsule • 2 Lines</span>
+            </button>
+            <button type="button" class="choice-btn style-choice" data-style="subtitles">
+              <span class="choice-title">🔲 Subtitles</span>
+              <span class="choice-desc">Classic CC Box</span>
+            </button>
+            <button type="button" class="choice-btn style-choice" data-style="minimal">
+              <span class="choice-title">🔤 Minimal</span>
+              <span class="choice-desc">Frameless Shadow</span>
+            </button>
+            <button type="button" class="choice-btn style-choice" data-style="single">
+              <span class="choice-title">➖ Single-Line</span>
+              <span class="choice-desc">1-Line Ticker</span>
+            </button>
+            <button type="button" class="choice-btn style-choice" data-style="crawl">
+              <span class="choice-title">🚀 Kinetic</span>
+              <span class="choice-desc">5-Line Stack</span>
+            </button>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-top:8px; border-top:1px solid #1e293b;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="font-size:0.78rem; font-weight:700; color:var(--muted); text-transform:uppercase;">Font Size:</span>
+              <button type="button" id="btnScaleDown" class="btn-action" style="padding:4px 11px;">A−</button>
+              <span id="scaleLabel" style="font-family:monospace; font-size:0.95rem; font-weight:800; color:#60a5fa; min-width:46px; text-align:center;">100%</span>
+              <button type="button" id="btnScaleUp" class="btn-action" style="padding:4px 11px;">A+</button>
+              <button type="button" id="btnScaleReset" class="btn-action" style="padding:4px 10px; font-size:0.75rem;">Reset</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" id="btnTestOverlayCaption" class="btn-action" style="background:#1e3a8a; border-color:#3b82f6; color:#ffffff;">
+                ⚡ Test Caption in OBS
+              </button>
+              <button type="button" id="btnClearOverlayStream" class="btn-action">
+                🧹 Clear Overlay
+              </button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- OPTIONAL STANDALONE READER / AUDIENCE LINK MODAL -->
+  <div id="readerModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="font-size:1.15rem; font-weight:800;">🌐 Standalone Live Reader Link</div>
+      <div style="font-size:0.84rem; color:var(--muted); line-height:1.45;">
+        Open this link on a second computer, tablet, or share the optional QR code for anyone who wants to read live translations in their own browser.
+      </div>
+      <img id="readerQrImg" alt="Live Reader QR Code" style="width:220px; height:220px; border-radius:12px; background:#ffffff; padding:8px;">
+      <input type="text" id="readerLinkInput" readonly style="font-family:monospace; font-size:0.8rem; text-align:center;">
+      <div style="display:flex; gap:10px; width:100%; justify-content:center; flex-wrap:wrap;">
+        <button id="copyReaderLinkBtn" type="button" class="btn-action btn-emerald">📋 Copy Link</button>
+        <a id="openReaderTabLink" href="/live" target="_blank" class="btn-action">↗ Open Reader</a>
+        <button id="closeReaderModalBtn" type="button" class="btn-action">Close</button>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
 
-
-
   <script>
     const urlParams = new URLSearchParams(window.location.search);
-    const activeRoom = (urlParams.get('room') || urlParams.get('tenant') || 'demo').toLowerCase();
+    const activeRoom = (urlParams.get('room') || urlParams.get('tenant') || 'calvary').toLowerCase();
 
-    let isStreaming = false;
-    let isArchiveArmed = true; // Armed by default
-    let isRecordingArchive = false;
-    let currentMode = "sermon";
-    let ws = null;
-    let audioContext = null;
-    let audioStream = null;
-    let scriptProcessor = null;
-    let analyser = null;
-    let animFrame = null;
-    let adminSentenceStack = [];
-    let sessionTranscript = []; // In-memory local transcript log
-    let detectedScriptures = new Set();
-    let wordCountTotal = 0;
-    let captionCountTotal = 0;
-    let archiveTimerInterval = null;
-    let archiveStartTime = 0;
+    const LANG_LABELS = {
+      en: 'ENGLISH',
+      es: 'ESPAÑOL (SPANISH)',
+      fr: 'FRANÇAIS (FRENCH)',
+      de: 'DEUTSCH (GERMAN)',
+      pt: 'PORTUGUÊS (PORTUGUESE)',
+      zh: '中文 (CHINESE)',
+      ko: '한국어 (KOREAN)',
+      vi: 'TIẾNG VIỆT (VIETNAMESE)'
+    };
 
-    const mainToggleBtn = document.getElementById('mainToggleBtn');
-    const modeButtonGroup = document.getElementById('modeButtonGroup');
-    const preachingModeBtn = document.getElementById('preachingModeBtn');
-    const worshipModeBtn = document.getElementById('worshipModeBtn');
-    const worshipStatusBanner = document.getElementById('worshipStatusBanner');
-    const worshipBannerText = document.getElementById('worshipBannerText');
-    const worshipBannerBadge = document.getElementById('worshipBannerBadge');
-    const armArchiveToggle = document.getElementById('armArchiveToggle');
-    const archiveArmedBadge = document.getElementById('archiveArmedBadge');
-    const archiveInputs = document.getElementById('archiveInputs');
-    const archiveHud = document.getElementById('archiveHud');
-    const recStopwatch = document.getElementById('recStopwatch');
-    const hudCaptionCount = document.getElementById('hudCaptionCount');
-    const hudWordCount = document.getElementById('hudWordCount');
-    const sermonTitleInput = document.getElementById('sermonTitleInput');
-    const sermonSpeakerInput = document.getElementById('sermonSpeakerInput');
-    const adminLineTop = document.getElementById('adminLineTop');
-    const adminLineMid = document.getElementById('adminLineMid');
-    const adminLineActive = document.getElementById('adminLineActive');
-    const audioSelect = document.getElementById('audioSelect');
-    const vuFill = document.getElementById('vuFill');
-    const micStatus = document.getElementById('micStatus');
-    const copyObsBtn = document.getElementById('copyObsBtn');
-    const saveTranscriptBtn = document.getElementById('saveTranscriptBtn');
-    const inlineSaveBtn = document.getElementById('inlineSaveBtn');
-    const toast = document.getElementById('toast');
-    const cheatSheetBtn = document.getElementById('cheatSheetBtn');
-    const cheatSheetModal = document.getElementById('cheatSheetModal');
-    const closeCheatSheetBtn = document.getElementById('closeCheatSheetBtn');
-    const gotItCheatSheetBtn = document.getElementById('gotItCheatSheetBtn');
-
-    if (cheatSheetBtn) {
-      cheatSheetBtn.addEventListener('click', () => { cheatSheetModal.style.display = 'flex'; });
-    }
-    if (closeCheatSheetBtn) {
-      closeCheatSheetBtn.addEventListener('click', () => { cheatSheetModal.style.display = 'none'; });
-    }
-    if (gotItCheatSheetBtn) {
-      gotItCheatSheetBtn.addEventListener('click', () => { cheatSheetModal.style.display = 'none'; });
-    }
-    if (cheatSheetModal) {
-      cheatSheetModal.addEventListener('click', (e) => {
-        if (e.target === cheatSheetModal) cheatSheetModal.style.display = 'none';
-      });
-    }
-
-    function showToast(msg, bg = "#16a34a") {
-      toast.style.background = bg;
-      toast.innerText = msg;
-      toast.style.display = 'block';
-      setTimeout(() => { toast.style.display = 'none'; }, 3500);
-    }
-
-    // OBS Caption Overlay Styling & Sizing State
-    const STYLES = ['broadcast', 'subtitles', 'minimal', 'single', 'crawl'];
     const STYLE_LABELS = {
       broadcast: 'BROADCAST',
       subtitles: 'SUBTITLES',
@@ -674,313 +640,216 @@
       crawl: 'KINETIC CRAWL'
     };
 
+    let isStreaming = false;
+    let currentMode = 'sermon';
+    let ws = null;
+    let heartbeatInterval = null;
+    let audioContext = null;
+    let audioStream = null;
+    let scriptProcessor = null;
+    let analyser = null;
+    let animFrame = null;
+
+    let adminSentenceStack = [];
+    let sessionTranscript = [];
+    let englishHistory = [];
+    let wordCountTotal = 0;
+    let captionCountTotal = 0;
+
+    let currentLanguage = (urlParams.get('lang') || localStorage.getItem('spoken_light_target_lang') || 'es').toLowerCase();
+    if (!LANG_LABELS[currentLanguage]) currentLanguage = 'es';
+
+    let currentPreset = localStorage.getItem('spoken_light_context_preset') || 'general';
+    let customContextText = localStorage.getItem('spoken_light_custom_context') || '';
+
     let currentOverlayStyle = localStorage.getItem('spoken_light_overlay_style') || 'broadcast';
     let currentOverlayScale = parseFloat(localStorage.getItem('spoken_light_overlay_scale') || '1.0');
     if (isNaN(currentOverlayScale) || currentOverlayScale < 0.75 || currentOverlayScale > 1.5) currentOverlayScale = 1.0;
 
+    // DOM refs
+    const boothBadge = document.getElementById('boothBadge');
+    const mainToggleBtn = document.getElementById('mainToggleBtn');
+    const tallyLive = document.getElementById('tallyLive');
+    const tallyPause = document.getElementById('tallyPause');
+    const watermarkBadge = document.getElementById('watermarkBadge');
+    const prompterPauseNotice = document.getElementById('prompterPauseNotice');
+    const adminLineTop = document.getElementById('adminLineTop');
+    const adminLineMid = document.getElementById('adminLineMid');
+    const adminLineActive = document.getElementById('adminLineActive');
+    const adminSourcePreview = document.getElementById('adminSourcePreview');
+    const activeLangBadge = document.getElementById('activeLangBadge');
+    const languageSelect = document.getElementById('languageSelect');
+    const langQuickBtns = document.querySelectorAll('.lang-quick-btn');
+    const copyObsBtn = document.getElementById('copyObsBtn');
+    const copyLangObsBtn = document.getElementById('copyLangObsBtn');
+    const saveTranscriptBtn = document.getElementById('saveTranscriptBtn');
+    const audioSelect = document.getElementById('audioSelect');
+    const vuFill = document.getElementById('vuFill');
+    const micStatus = document.getElementById('micStatus');
+    const hudCaptionCount = document.getElementById('hudCaptionCount');
+    const hudWordCount = document.getElementById('hudWordCount');
+    const viewerStatsLabel = document.getElementById('viewerStatsLabel');
+    const contextPresetSelect = document.getElementById('contextPresetSelect');
+    const customContextInput = document.getElementById('customContextInput');
     const activeStyleBadge = document.getElementById('activeStyleBadge');
     const scaleLabel = document.getElementById('scaleLabel');
-    const btnScaleDown = document.getElementById('btnScaleDown');
-    const btnScaleUp = document.getElementById('btnScaleUp');
-    const btnScaleReset = document.getElementById('btnScaleReset');
-    const btnTestOverlayCaption = document.getElementById('btnTestOverlayCaption');
-    const btnClearOverlayStream = document.getElementById('btnClearOverlayStream');
-    const boothStyleButtons = document.querySelectorAll('.booth-style-btn');
+    const styleButtons = document.querySelectorAll('.style-choice');
+    const toast = document.getElementById('toast');
+    const readerModal = document.getElementById('readerModal');
+    const readerQrImg = document.getElementById('readerQrImg');
+    const readerLinkInput = document.getElementById('readerLinkInput');
+    const openReaderTabLink = document.getElementById('openReaderTabLink');
 
-    function updateOverlayUIState(style, scale) {
+    boothBadge.innerText = `ROOM: ${activeRoom.toUpperCase()}`;
+
+    function showToast(msg, bg = '#059669') {
+      toast.style.background = bg;
+      toast.innerText = msg;
+      toast.style.display = 'block';
+      setTimeout(() => { toast.style.display = 'none'; }, 3200);
+    }
+
+    // Language State
+    function updateLanguageUI(lang) {
+      if (!lang || !LANG_LABELS[lang]) lang = 'es';
+      currentLanguage = lang;
+      localStorage.setItem('spoken_light_target_lang', currentLanguage);
+      languageSelect.value = currentLanguage;
+      langQuickBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.lang === currentLanguage));
+      activeLangBadge.innerText = `OUTPUT: ${LANG_LABELS[currentLanguage]}`;
+      activeLangBadge.style.background = currentLanguage === 'en' ? '#1e3a8a' : '#065f46';
+      activeLangBadge.style.color = currentLanguage === 'en' ? '#93c5fd' : '#6ee7b7';
+      if (currentLanguage === 'en') adminSourcePreview.style.display = 'none';
+    }
+
+    function sendLanguageSetting(lang) {
+      updateLanguageUI(lang);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
+      }
+      showToast(`🌐 Output language: ${LANG_LABELS[currentLanguage]}`);
+    }
+
+    langQuickBtns.forEach(btn => btn.addEventListener('click', () => sendLanguageSetting(btn.dataset.lang)));
+    languageSelect.addEventListener('change', () => sendLanguageSetting(languageSelect.value));
+
+    // Context Preset State
+    function syncContextPreset() {
+      currentPreset = contextPresetSelect.value || 'general';
+      customContextText = (customContextInput.value || '').trim();
+      localStorage.setItem('spoken_light_context_preset', currentPreset);
+      localStorage.setItem('spoken_light_custom_context', customContextText);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'set_context_preset',
+          preset: currentPreset,
+          customContext: customContextText
+        }));
+      }
+    }
+    contextPresetSelect.value = currentPreset;
+    customContextInput.value = customContextText;
+    contextPresetSelect.addEventListener('change', () => {
+      syncContextPreset();
+      showToast(`🧠 Context preset: ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
+    });
+    customContextInput.addEventListener('change', syncContextPreset);
+
+    // Overlay Style & Scale
+    function updateOverlayUI(style, scale) {
       if (style) currentOverlayStyle = style;
       if (typeof scale === 'number') {
         currentOverlayScale = Math.round(Math.max(0.75, Math.min(1.5, scale)) * 100) / 100;
       }
-
       localStorage.setItem('spoken_light_overlay_style', currentOverlayStyle);
       localStorage.setItem('spoken_light_overlay_scale', currentOverlayScale);
-
-      // Update active button state
-      boothStyleButtons.forEach(btn => {
-        if (btn.getAttribute('data-style') === currentOverlayStyle) {
-          btn.classList.add('active');
-        } else {
-          btn.classList.remove('active');
-        }
-      });
-
-      // Update badge and scale percentage
-      const label = STYLE_LABELS[currentOverlayStyle] || currentOverlayStyle.toUpperCase();
+      styleButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.style === currentOverlayStyle));
       const pct = Math.round(currentOverlayScale * 100);
-      if (activeStyleBadge) {
-        activeStyleBadge.innerText = `STYLE: ${label} (${pct}%)`;
-      }
-      if (scaleLabel) {
-        scaleLabel.innerText = `${pct}%`;
+      activeStyleBadge.innerText = `STYLE: ${STYLE_LABELS[currentOverlayStyle] || currentOverlayStyle.toUpperCase()} (${pct}%)`;
+      scaleLabel.innerText = `${pct}%`;
+    }
+
+    function sendOverlaySettings(style, scale) {
+      updateOverlayUI(style, scale);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'set_overlay_style', style: currentOverlayStyle, scale: currentOverlayScale }));
       }
     }
 
-    function broadcastOverlaySettings(style, scale) {
-      updateOverlayUIState(style, scale);
+    styleButtons.forEach(btn => btn.addEventListener('click', () => {
+      sendOverlaySettings(btn.dataset.style, currentOverlayScale);
+      showToast(`📺 OBS Style: ${btn.dataset.style.toUpperCase()}`, '#2563eb');
+    }));
+    document.getElementById('btnScaleDown').addEventListener('click', () => sendOverlaySettings(currentOverlayStyle, currentOverlayScale - 0.05));
+    document.getElementById('btnScaleUp').addEventListener('click', () => sendOverlaySettings(currentOverlayStyle, currentOverlayScale + 0.05));
+    document.getElementById('btnScaleReset').addEventListener('click', () => sendOverlaySettings(currentOverlayStyle, 1.0));
+
+    function dispatchTestCaption() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
-          type: "set_overlay_style",
-          style: currentOverlayStyle,
-          scale: currentOverlayScale
+          type: 'test_caption',
+          text: 'Welcome everyone, thank you for joining us today.'
         }));
-      }
-    }
-
-    // Style button clicks
-    boothStyleButtons.forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        const targetStyle = btn.getAttribute('data-style');
-        broadcastOverlaySettings(targetStyle, currentOverlayScale);
-        showToast(`📺 OBS Caption Style set to: ${targetStyle.toUpperCase()}`);
-      });
-    });
-
-    // Font size scale controls
-    if (btnScaleDown) {
-      btnScaleDown.addEventListener('click', (e) => {
-        e.preventDefault();
-        broadcastOverlaySettings(currentOverlayStyle, currentOverlayScale - 0.05);
-      });
-    }
-    if (btnScaleUp) {
-      btnScaleUp.addEventListener('click', (e) => {
-        e.preventDefault();
-        broadcastOverlaySettings(currentOverlayStyle, currentOverlayScale + 0.05);
-      });
-    }
-    if (btnScaleReset) {
-      btnScaleReset.addEventListener('click', (e) => {
-        e.preventDefault();
-        broadcastOverlaySettings(currentOverlayStyle, 1.0);
-        showToast("Font size reset to 100%");
-      });
-    }
-
-    // Test Caption in Stream Button
-    if (btnTestOverlayCaption) {
-      btnTestOverlayCaption.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({
-            type: "test_caption",
-            text: "For God so loved the world that He gave His only begotten Son."
-          }));
-          setTimeout(() => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({
-                type: "test_caption",
-                text: "That whosoever believeth in Him should not perish, but have everlasting life."
-              }));
-            }
-          }, 1100);
-          showToast("⚡ Sample subtitle dispatched to OBS stream overlay");
-        } else {
-          showToast("⚠️ WebSocket not connected yet", "#dc2626");
-        }
-      });
-    }
-
-    // Clear Overlay Button
-    if (btnClearOverlayStream) {
-      btnClearOverlayStream.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "clear" }));
-          showToast("🧹 OBS stream overlay cleared");
-        }
-      });
-    }
-
-    // Initialize UI with stored style and scale immediately
-    updateOverlayUIState(currentOverlayStyle, currentOverlayScale);
-
-    armArchiveToggle.addEventListener('change', () => {
-      isArchiveArmed = armArchiveToggle.checked;
-      if (isArchiveArmed) {
-        archiveArmedBadge.innerText = "ARMED FOR RECORDING";
-        archiveArmedBadge.style.background = "#1e3a8a";
-        archiveArmedBadge.style.color = "#93c5fd";
-        archiveInputs.style.display = 'grid';
-        showToast("Sermon Archive Armed!");
-        if (isStreaming && !isRecordingArchive) {
-          startArchiveRecording();
-        }
+        setTimeout(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: 'test_caption',
+              text: 'Live translation is now running cleanly on the broadcast stream.'
+            }));
+          }
+        }, 1200);
+        showToast(`⚡ Sent live ${LANG_LABELS[currentLanguage]} test caption`, '#2563eb');
       } else {
-        archiveArmedBadge.innerText = "DISARMED";
-        archiveArmedBadge.style.background = "#1e293b";
-        archiveArmedBadge.style.color = "#94a3b8";
-        archiveInputs.style.display = 'none';
-        if (isRecordingArchive) {
-          stopArchiveRecording();
-        }
+        showToast('⚠️ Connecting to server... try again in a second', '#dc2626');
+      }
+    }
+    document.getElementById('btnTestQuick').addEventListener('click', dispatchTestCaption);
+    document.getElementById('btnTestOverlayCaption').addEventListener('click', dispatchTestCaption);
+    document.getElementById('btnClearOverlayStream').addEventListener('click', () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'clear' }));
+        showToast('🧹 Overlay cleared');
       }
     });
 
+    // Links & Optional Reader Modal
     copyObsBtn.addEventListener('click', () => {
       const overlayUrl = `${window.location.origin}/overlay?room=${encodeURIComponent(activeRoom)}&style=${encodeURIComponent(currentOverlayStyle)}&scale=${encodeURIComponent(currentOverlayScale)}`;
       navigator.clipboard.writeText(overlayUrl).then(() => {
-        showToast("Copied OBS Overlay Link: " + overlayUrl);
-      }).catch(() => {
-        prompt("OBS Overlay URL:", overlayUrl);
-      });
+        showToast('📋 Copied OBS Overlay URL (follows active language)');
+      }).catch(() => prompt('OBS Overlay URL:', overlayUrl));
     });
 
-    // Room Initialization & Access Control
-    const boothBadge = document.getElementById('boothBadge');
-    const boothSubhead = document.getElementById('boothSubhead');
-    const obsGuideUrl = document.getElementById('obsGuideUrl');
-    const calvaryGateModal = document.getElementById('calvaryAuthGateModal');
-    const demoGateModal = document.getElementById('demoIntakeGateModal');
-
-    // Auto-login via URL parameters (0-click / bookmark access)
-    // e.g. /booth?room=calvary&key=469 or /booth?room=calvary&key=469airportave
-    const urlKey = (urlParams.get('key') || urlParams.get('pass') || urlParams.get('k') || '').trim();
-    if (urlKey && (urlKey === '469' || urlKey === '4690' || urlKey === '469airportave')) {
-      localStorage.setItem('spokenlight_auth_token', 'auth_calvary_url_' + Date.now());
-      localStorage.setItem('spokenlight_tenant', 'calvary');
-      localStorage.setItem('spokenlight_church_name', 'Calvary Baptist Church');
-    }
-
-    if (activeRoom === 'calvary') {
-      if (boothBadge) {
-        boothBadge.innerText = 'CALVARY LIVE BOOTH';
-        boothBadge.style.background = '#1e3a8a';
-        boothBadge.style.color = '#93c5fd';
-      }
-      if (boothSubhead) {
-        boothSubhead.innerText = 'Calvary Baptist Church • Sanctuary AV Soundboard Console (Protected Live Feed)';
-      }
-      if (obsGuideUrl) {
-        obsGuideUrl.innerText = `${window.location.origin}/overlay?room=calvary`;
-      }
-      const isAuthed = localStorage.getItem('spokenlight_auth_token') && localStorage.getItem('spokenlight_tenant') === 'calvary';
-      if (!isAuthed && calvaryGateModal) {
-        calvaryGateModal.style.display = 'flex';
-      }
-    } else {
-      const isRegistered = localStorage.getItem('spokenlight_demo_registered');
-      if (boothBadge) {
-        boothBadge.innerText = isRegistered ? 'DEMO BENCH • UNLIMITED' : 'DEMO BENCH • 30S / 100-WORD FREE PREVIEW';
-        boothBadge.style.background = '#7c2d12';
-        boothBadge.style.color = '#fed7aa';
-      }
-      if (boothSubhead) {
-        boothSubhead.innerText = 'Public Demo Sandbox • Instant Mic Test (No Information Required for Free Preview)';
-      }
-      if (obsGuideUrl) {
-        obsGuideUrl.innerText = `${window.location.origin}/overlay?room=demo`;
-      }
-      // Demo bench starts unlocked for immediate testing! Modal triggers only after 30s or 100 words.
-    }
-
-    let demoActiveSeconds = 0;
-    let demoWordCount = 0;
-    let demoLimitReached = false;
-    let demoInterval = null;
-    const DEMO_MAX_SECONDS = 30;
-    const DEMO_MAX_WORDS = 100;
-
-    function checkDemoLimits() { return; }
-
-    // 1-Tap Quick Unlock for Calvary Soundboard
-    document.getElementById('oneTapCalvaryBtn')?.addEventListener('click', () => {
-      localStorage.setItem('spokenlight_auth_token', 'auth_calvary_onetap_' + Date.now());
-      localStorage.setItem('spokenlight_tenant', 'calvary');
-      localStorage.setItem('spokenlight_church_name', 'Calvary Baptist Church');
-      if (calvaryGateModal) calvaryGateModal.style.display = 'none';
-      showToast('⚡ Instant Access: Calvary Soundboard Unlocked!', '#16a34a');
+    copyLangObsBtn.addEventListener('click', () => {
+      const directUrl = `${window.location.origin}/overlay?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&style=${encodeURIComponent(currentOverlayStyle)}&scale=${encodeURIComponent(currentOverlayScale)}`;
+      navigator.clipboard.writeText(directUrl).then(() => {
+        showToast(`📋 Copied locked ${LANG_LABELS[currentLanguage]} OBS URL`);
+      }).catch(() => prompt('Locked Language OBS URL:', directUrl));
     });
 
-    // In-booth Calvary authentication handler (supports 469 PIN or full passphrase)
-    document.getElementById('calvaryAuthForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const errEl = document.getElementById('calvaryAuthError');
-      errEl.style.display = 'none';
-      const pass = document.getElementById('boothPassInput').value.trim();
-      const btn = document.getElementById('boothVerifyBtn');
-
-      if (pass === '469' || pass === '4690' || pass === '469airportave') {
-        localStorage.setItem('spokenlight_auth_token', 'auth_calvary_pin_' + Date.now());
-        localStorage.setItem('spokenlight_tenant', 'calvary');
-        localStorage.setItem('spokenlight_church_name', 'Calvary Baptist Church');
-        calvaryGateModal.style.display = 'none';
-        showToast('🔓 Sanctuary Soundboard Unlocked!', '#16a34a');
-        return;
-      }
-
-      btn.innerText = 'Verifying...';
-
-      try {
-        const res = await fetch('/api/auth/church', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ church_code: 'calvary', passphrase: pass })
-        });
-        const data = await res.json();
-        if (data.ok) {
-          localStorage.setItem('spokenlight_auth_token', data.token);
-          localStorage.setItem('spokenlight_tenant', data.tenant_id);
-          calvaryGateModal.style.display = 'none';
-          showToast('🔓 Sanctuary Soundboard Unlocked!', '#16a34a');
-        } else {
-          errEl.innerText = data.error || 'Invalid PIN or passphrase';
-          errEl.style.display = 'block';
-          btn.innerText = '🔓 UNLOCK WITH PIN →';
-        }
-      } catch (err) {
-        errEl.innerText = 'Connection error';
-        errEl.style.display = 'block';
-        btn.innerText = '🔓 UNLOCK WITH PIN →';
-      }
+    document.getElementById('openReaderModalBtn').addEventListener('click', () => {
+      const readerUrl = `${window.location.origin}/live?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`;
+      readerLinkInput.value = readerUrl;
+      openReaderTabLink.href = readerUrl;
+      readerQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${encodeURIComponent(readerUrl)}`;
+      readerModal.style.display = 'flex';
+    });
+    document.getElementById('closeReaderModalBtn').addEventListener('click', () => { readerModal.style.display = 'none'; });
+    readerModal.addEventListener('click', (e) => { if (e.target === readerModal) readerModal.style.display = 'none'; });
+    document.getElementById('copyReaderLinkBtn').addEventListener('click', () => {
+      navigator.clipboard.writeText(readerLinkInput.value).then(() => showToast('📋 Reader link copied!'));
     });
 
-    // In-booth Demo registration handler
-    document.getElementById('demoIntakeForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const payload = {
-        church_name: document.getElementById('inBoothDemoChurch').value.trim(),
-        contact_name: document.getElementById('inBoothDemoName').value.trim(),
-        email: document.getElementById('inBoothDemoEmail').value.trim()
-      };
-      try {
-        await fetch('/api/demo/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-      } catch (e) {}
-      localStorage.setItem('spokenlight_demo_registered', '1');
-      demoLimitReached = false;
-      if (demoInterval) {
-        clearInterval(demoInterval);
-        demoInterval = null;
-      }
-      demoGateModal.style.display = 'none';
-      if (boothBadge) {
-        boothBadge.innerText = 'DEMO BENCH • UNLIMITED';
-      }
-      showToast('🚀 Demo Sandbox Activated — Unlimited Testing Unlocked!', '#16a34a');
-    });
-
-    function downloadTranscript() {
+    // Download Local Log
+    saveTranscriptBtn.addEventListener('click', () => {
       if (sessionTranscript.length === 0) {
-        showToast('ℹ️ No live transcript recorded yet');
+        showToast('ℹ️ No translated lines captured yet', '#334155');
         return;
       }
-
       const now = new Date();
-      const datePart = now.toISOString().slice(0, 10);
-      const timePart = now.toTimeString().slice(0, 8).replace(/:/g, '-');
-      const filename = `SpokenLight_Transcript_${datePart}_${timePart}.txt`;
-
-      const title = sermonTitleInput.value.trim() || "Sunday Service";
-      const speaker = sermonSpeakerInput.value.trim() || "Pastor";
-      const header = `====================================================\nSPOKEN LIGHT SERMON TRANSCRIPT\nTitle: ${title}\nPreacher: ${speaker}\nDate: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}\nChurch: Calvary Baptist Church\nTotal Entries: ${sessionTranscript.length}\nWords: ${wordCountTotal}\n====================================================\n\n`;
-      const content = header + sessionTranscript.join('\n\n') + '\n';
-
-      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const filename = `SpokenLight_${activeRoom}_${currentLanguage}_${now.toISOString().slice(0, 10)}.txt`;
+      const header = `SPOKEN LIGHT LIVE TRANSLATION LOG\nRoom: ${activeRoom}\nOutput Language: ${LANG_LABELS[currentLanguage]}\nDate: ${now.toLocaleString()}\nLines: ${sessionTranscript.length} | Words: ${wordCountTotal}\n====================================================\n\n`;
+      const blob = new Blob([header + sessionTranscript.join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -989,38 +858,36 @@
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      showToast(`💾 Saved ${filename}`);
+    });
 
-      showToast(`✓ Saved: ${filename}`);
-    }
-
-    if (saveTranscriptBtn) saveTranscriptBtn.addEventListener('click', downloadTranscript);
-    if (inlineSaveBtn) inlineSaveBtn.addEventListener('click', downloadTranscript);
-
+    // Audio Device Enum
     async function populateAudioDevices() {
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const audioInputs = devices.filter(d => d.kind === 'audioinput');
+        const prev = audioSelect.value;
         audioSelect.innerHTML = '<option value="">Default Soundboard / System Mic</option>';
         audioInputs.forEach((device, i) => {
           const opt = document.createElement('option');
           opt.value = device.deviceId;
-          opt.text = device.label || `Microphone ${i + 1}`;
+          opt.text = device.label || `Audio Input ${i + 1}`;
           audioSelect.appendChild(opt);
         });
-      } catch (e) {
-        console.error("Device enum error:", e);
-      }
+        if (prev) audioSelect.value = prev;
+      } catch (_) {}
     }
     if (navigator.mediaDevices) {
       navigator.mediaDevices.addEventListener('devicechange', populateAudioDevices);
       populateAudioDevices();
     }
 
+    // Teleprompter Rendering
     function renderAdminStack() {
       if (adminSentenceStack.length === 0) {
         adminLineTop.style.display = 'none';
         adminLineMid.style.display = 'none';
-        adminLineActive.innerHTML = '<span style="color:#64748b; font-style:italic;">Listening to soundboard mic...</span>';
+        adminLineActive.innerHTML = '<span style="color:#64748b; font-style:italic;">Listening to audio input...</span>';
         return;
       }
       if (adminSentenceStack.length === 1) {
@@ -1041,189 +908,137 @@
       }
     }
 
-    function pushAdminCaption(text) {
-      if (!text || text.trim().length === 0) return;
+    function pushAdminCaption(text, sourceText = null) {
+      if (!text || !text.trim()) return;
       const clean = text.trim();
+      const cleanSource = sourceText && sourceText.trim() ? sourceText.trim() : null;
       if (adminSentenceStack.length > 0 && adminSentenceStack[adminSentenceStack.length - 1] === clean) return;
+
       adminSentenceStack.push(clean);
       if (adminSentenceStack.length > 3) adminSentenceStack.shift();
       renderAdminStack();
 
-      // 1. Record chronological broadcast transcript in local memory
-      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      sessionTranscript.push(`[${timeStr}] ${clean}`);
+      if (cleanSource && cleanSource !== clean) {
+        adminSourcePreview.innerText = `EN: ${cleanSource}`;
+        adminSourcePreview.style.display = 'block';
+      } else {
+        adminSourcePreview.style.display = 'none';
+      }
 
-      // 2. Counters
+      if (cleanSource) {
+        englishHistory.push(cleanSource);
+        if (englishHistory.length > 6) englishHistory.shift();
+      } else if (currentLanguage === 'en') {
+        englishHistory.push(clean);
+        if (englishHistory.length > 6) englishHistory.shift();
+      }
+
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      sessionTranscript.push(cleanSource && cleanSource !== clean ? `[${timeStr}] ${clean}\n    (EN: ${cleanSource})` : `[${timeStr}] ${clean}`);
+
       captionCountTotal++;
-      const words = clean.split(/\s+/).filter(Boolean).length;
-      wordCountTotal += words;
+      wordCountTotal += clean.split(/\s+/).filter(Boolean).length;
       hudCaptionCount.innerText = captionCountTotal;
       hudWordCount.innerText = wordCountTotal;
+    }
 
-      if (activeRoom === 'demo' && !localStorage.getItem('spokenlight_demo_registered')) {
-        demoWordCount += words;
-        checkDemoLimits();
+    // Mode Switching
+    function updateModeUI(newMode) {
+      currentMode = newMode;
+      if (newMode === 'worship') {
+        tallyLive.classList.remove('active-live');
+        tallyPause.classList.add('active-paused');
+        watermarkBadge.className = 'watermark-badge muted';
+        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>OBS OVERLAY : PAUSED</span>';
+        prompterPauseNotice.classList.add('visible');
+      } else {
+        tallyPause.classList.remove('active-paused');
+        tallyLive.classList.add('active-live');
+        watermarkBadge.className = 'watermark-badge live';
+        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>OBS OVERLAY : LIVE</span>';
+        prompterPauseNotice.classList.remove('visible');
       }
     }
 
-    async function startArchiveRecording() {
-      const title = sermonTitleInput.value.trim() || "Sunday Morning Service";
-      const speaker = sermonSpeakerInput.value.trim() || "Pastor J";
-
-      // 1. Guaranteed Dual-Channel: HTTP REST Call
-      try {
-        fetch('/api/archive/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, speaker, username: 'booth', password: 'calvary' })
-        }).catch(err => console.error("HTTP archive start error:", err));
-      } catch (e) {}
-
-      // 2. WebSocket Signal
+    function setMode(newMode) {
+      updateModeUI(newMode);
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-          type: "start_archive",
-          username: "booth",
-          password: "calvary",
-          title,
-          speaker
-        }));
-      } else if (ws && ws.readyState === WebSocket.CONNECTING) {
-        ws.addEventListener('open', () => {
-          ws.send(JSON.stringify({
-            type: "start_archive",
-            username: "booth",
-            password: "calvary",
-            title,
-            speaker
-          }));
-        }, { once: true });
+        ws.send(JSON.stringify({ type: 'set_mode', mode: newMode }));
       }
-
-      isRecordingArchive = true;
-      archiveHud.style.display = 'flex';
-      archiveStartTime = Date.now();
-      captionCountTotal = 0;
-      wordCountTotal = 0;
-
-      if (archiveTimerInterval) clearInterval(archiveTimerInterval);
-      archiveTimerInterval = setInterval(() => {
-        const diffSec = Math.floor((Date.now() - archiveStartTime) / 1000);
-        const mins = String(Math.floor(diffSec / 60)).padStart(2, '0');
-        const secs = String(diffSec % 60).padStart(2, '0');
-        recStopwatch.innerText = `${mins}:${secs}`;
-      }, 1000);
-
-      showToast("🔴 Sermon Archive Recording Active in Cloud D1!", "#dc2626");
+      showToast(newMode === 'worship' ? '⏸ Paused — Overlay cleared' : '🔴 Live — Overlay active', newMode === 'worship' ? '#d97706' : '#dc2626');
     }
 
-    async function stopArchiveRecording() {
-      // 1. Guaranteed Dual-Channel: HTTP REST Call
-      try {
-        fetch('/api/archive/stop', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: 'booth', password: 'calvary' })
-        }).catch(err => console.error("HTTP archive stop error:", err));
-      } catch (e) {}
+    tallyLive.addEventListener('click', () => setMode('sermon'));
+    tallyPause.addEventListener('click', () => setMode('worship'));
 
-      // 2. WebSocket Signal
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-          type: "stop_archive",
-          username: "booth",
-          password: "calvary"
-        }));
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (e.key === ' ' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setMode('sermon');
+      } else if (e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        setMode('worship');
       }
+    });
 
-      isRecordingArchive = false;
-      if (archiveTimerInterval) {
-        clearInterval(archiveTimerInterval);
-        archiveTimerInterval = null;
-      }
-      archiveHud.style.display = 'none';
-      showToast("💾 Sermon Archive Finalized! Compiling pastoral study notes & chapters.", "#0f766e");
-    }
-
-    let heartbeatInterval = null;
-
+    // WebSocket Edge Sync
     function connectWebSocket() {
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${location.host}/api/ws?room=${encodeURIComponent(activeRoom)}`;
-      ws = new WebSocket(wsUrl);
-      ws.binaryType = 'arraybuffer';
+      ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(activeRoom)}&role=booth`);
 
       ws.onopen = () => {
-        console.log("WebSocket connected to Spoken Light Edge");
         if (heartbeatInterval) clearInterval(heartbeatInterval);
-        // 25-second WebSocket keepalive heartbeat
         heartbeatInterval = setInterval(() => {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send("ping");
-          }
+          if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
         }, 25000);
 
-        // Sync booth's active overlay styling with the DO room
-        if (currentOverlayStyle) {
-          ws.send(JSON.stringify({
-            type: "set_overlay_style",
-            style: currentOverlayStyle,
-            scale: currentOverlayScale
-          }));
-        }
-
-        if (isStreaming && isArchiveArmed && !isRecordingArchive) {
-          startArchiveRecording();
-        }
+        ws.send(JSON.stringify({ type: 'set_overlay_style', style: currentOverlayStyle, scale: currentOverlayScale }));
+        ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
+        ws.send(JSON.stringify({ type: 'set_context_preset', preset: currentPreset, customContext: customContextText }));
       };
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type === 'pong') {
-            return; // Heartbeat healthy
-          } else if (data.type === 'overlay_style') {
-            updateOverlayUIState(data.style, data.scale);
-          } else if (data.type === 'status') {
-            if (data.overlayStyle) updateOverlayUIState(data.overlayStyle, data.overlayScale);
+          if (data.type === 'pong') return;
+          if (data.type === 'overlay_style') {
+            updateOverlayUI(data.style, data.scale);
+          } else if (data.type === 'language_change' && data.language) {
+            updateLanguageUI(data.language);
+          } else if (data.type === 'viewer_stats') {
+            const parts = Object.entries(data.byLanguage || {}).map(([code, count]) => `${count} ${code.toUpperCase()}`);
+            const breakdown = parts.length > 0 ? ` (${parts.join(' • ')})` : '';
+            viewerStatsLabel.innerHTML = `📺 Connected Overlays / Viewers: <strong style="color:#f8fafc;">${data.totalViewers || 0}</strong><span style="color:#6ee7b7;">${breakdown}</span>`;
           } else if (data.type === 'caption' && data.text) {
-            pushAdminCaption(data.text);
+            pushAdminCaption(data.text, data.sourceText || null);
           } else if (data.type === 'clear') {
             adminSentenceStack = [];
+            adminSourcePreview.style.display = 'none';
             renderAdminStack();
           } else if (data.type === 'auto_worship') {
-            if (data.isMuted) {
-              updateModeUI("worship", true, data.reason);
-            } else {
-              updateModeUI("sermon", false, data.reason);
-            }
+            updateModeUI(data.isMuted ? 'worship' : 'sermon');
           } else if (data.type === 'mode_change') {
             updateModeUI(data.mode);
-          } else if (data.type === 'archive_completed') {
-            showToast(`✅ Archive Complete: ${data.title} (${data.durationSeconds}s)`, "#16a34a");
-          } else if (data.type === 'archive_error') {
-            showToast(`Archive Notice: ${data.error}`, "#dc2626");
           }
-        } catch (e) {}
+        } catch (_) {}
       };
 
       ws.onclose = () => {
         ws = null;
-        if (heartbeatInterval) {
-          clearInterval(heartbeatInterval);
-          heartbeatInterval = null;
-        }
+        if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
         setTimeout(connectWebSocket, 2000);
       };
     }
 
+    // Audio Ingest & WAV Chunk Upload Pipeline
     mainToggleBtn.addEventListener('click', async () => {
       if (!isStreaming) {
         try {
           connectWebSocket();
           const deviceId = audioSelect.value;
-          const constraints = {
+          audioStream = await navigator.mediaDevices.getUserMedia({
             audio: {
               deviceId: deviceId ? { exact: deviceId } : undefined,
               channelCount: 1,
@@ -1232,27 +1047,31 @@
               noiseSuppression: false,
               autoGainControl: true
             }
-          };
+          });
+          populateAudioDevices();
 
-          audioStream = await navigator.mediaDevices.getUserMedia(constraints);
           audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
           const source = audioContext.createMediaStreamSource(audioStream);
-
           analyser = audioContext.createAnalyser();
           analyser.fftSize = 256;
           source.connect(analyser);
 
           scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
           source.connect(scriptProcessor);
-          scriptProcessor.connect(audioContext.destination);
+          const silentSink = audioContext.createGain();
+          silentSink.gain.value = 0;
+          scriptProcessor.connect(silentSink);
+          silentSink.connect(audioContext.destination);
 
-          // Client-Side Gating & WAV Packaging Benchmarks
           const SAMPLE_RATE = 16000;
           const RMS_THRESHOLD = 0.008;
           const PEAK_THRESHOLD = 0.035;
-          const PAUSE_DEBOUNCE_MS = 850;
-          const MAX_BATCH_DURATION_SEC = 5.0;
-          const PRE_ROLL_SAMPLES = Math.floor(SAMPLE_RATE * 0.20); // 200ms pre-roll circular buffer
+          const PAUSE_DEBOUNCE_MS = 600;
+          const MAX_BATCH_DURATION_SEC = 3.0;
+          const MIN_SPEECH_DURATION_SEC = 0.75;
+          const PRE_ROLL_SAMPLES = Math.floor(SAMPLE_RATE * 0.20);
+          const MAX_UPLOAD_QUEUE = 2;
+          const UPLOAD_TIMEOUT_MS = 8500;
 
           let speechBuffer = [];
           let preRollBuffer = [];
@@ -1260,32 +1079,26 @@
           let uploadQueue = [];
           let isUploading = false;
 
-          function writeWavString(view, offset, string) {
-            for (let i = 0; i < string.length; i++) {
-              view.setUint8(offset + i, string.charCodeAt(i));
-            }
+          function writeWavString(view, offset, str) {
+            for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
           }
 
           function encodeWAV(samples) {
             const buffer = new ArrayBuffer(44 + samples.length * 2);
             const view = new DataView(buffer);
-
-            // RIFF header
             writeWavString(view, 0, 'RIFF');
             view.setUint32(4, 36 + samples.length * 2, true);
             writeWavString(view, 8, 'WAVE');
             writeWavString(view, 12, 'fmt ');
             view.setUint32(16, 16, true);
-            view.setUint16(20, 1, true); // PCM format
-            view.setUint16(22, 1, true); // Mono
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
             view.setUint32(24, SAMPLE_RATE, true);
-            view.setUint32(28, SAMPLE_RATE * 2, true); // Byte rate
-            view.setUint16(32, 2, true); // Block align
-            view.setUint16(34, 16, true); // 16-bit
+            view.setUint32(28, SAMPLE_RATE * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
             writeWavString(view, 36, 'data');
             view.setUint32(40, samples.length * 2, true);
-
-            // Float32 to 16-bit PCM
             let offset = 44;
             for (let i = 0; i < samples.length; i++, offset += 2) {
               const s = Math.max(-1, Math.min(1, samples[i]));
@@ -1297,72 +1110,71 @@
           async function processUploadQueue() {
             if (isUploading || uploadQueue.length === 0) return;
             isUploading = true;
-
             while (uploadQueue.length > 0) {
+              if (!isStreaming || currentMode === 'worship') {
+                uploadQueue = [];
+                break;
+              }
               const wavBlob = uploadQueue.shift();
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
               try {
-                // Last 250 characters of local transcript to seed Whisper acoustic continuity
-                const recentHistory = (sessionTranscript.slice(-3).join(" ") || "").slice(-250);
+                const recentHistory = (englishHistory.slice(-3).join(' ') || '').slice(-250);
                 const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
+                const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
 
-                const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}`, {
+                const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`, {
                   method: 'POST',
+                  signal: controller.signal,
                   headers: {
                     'Content-Type': 'audio/wav',
-                    'X-Context-Continuity': b64Context
+                    'X-Context-Continuity': b64Context,
+                    'X-Target-Language': currentLanguage,
+                    'X-Context-Preset': currentPreset,
+                    'X-Custom-Context': b64Custom
                   },
                   body: wavBlob
                 });
-
                 if (res.ok) {
                   const data = await res.json();
                   if (data.ok && data.text) {
-                    pushAdminCaption(data.text);
+                    pushAdminCaption(data.text, data.sourceText || null);
                   }
                 }
               } catch (err) {
-                console.warn("[Gating] Upload chunk network error (will retry or continue):", err);
+                console.warn('[Audio] Upload chunk error:', err);
+              } finally {
+                clearTimeout(timer);
               }
             }
             isUploading = false;
           }
 
           function flushSpeechChunk() {
-            if (speechBuffer.length < (SAMPLE_RATE * 0.4)) {
-              // Ignore sub-400ms micro-glitches
+            if (speechBuffer.length < SAMPLE_RATE * MIN_SPEECH_DURATION_SEC) {
               speechBuffer = [];
-              if (silenceTimer) {
-                clearTimeout(silenceTimer);
-                silenceTimer = null;
-              }
+              if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               return;
             }
-
             const samples = Float32Array.from(speechBuffer);
             speechBuffer = [];
-            if (silenceTimer) {
-              clearTimeout(silenceTimer);
-              silenceTimer = null;
+            if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+            if (uploadQueue.length >= MAX_UPLOAD_QUEUE) {
+              uploadQueue.shift();
             }
-
-            const wavBlob = encodeWAV(samples);
-            uploadQueue.push(wavBlob);
+            uploadQueue.push(encodeWAV(samples));
             processUploadQueue();
           }
 
           scriptProcessor.onaudioprocess = (e) => {
-            if (!isStreaming || currentMode === "worship") {
+            if (!isStreaming || currentMode === 'worship') {
               speechBuffer = [];
-              if (silenceTimer) {
-                clearTimeout(silenceTimer);
-                silenceTimer = null;
-              }
+              preRollBuffer = [];
+              uploadQueue = [];
+              if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               return;
             }
-
             const inputData = e.inputBuffer.getChannelData(0);
-
-            // 1. Calculate Energy (RMS & Peak)
             let sum = 0;
             let peak = 0;
             for (let i = 0; i < inputData.length; i++) {
@@ -1371,41 +1183,27 @@
               if (Math.abs(val) > peak) peak = Math.abs(val);
             }
             const rms = Math.sqrt(sum / inputData.length);
-            const isSpeaking = (rms > RMS_THRESHOLD || peak > PEAK_THRESHOLD);
+            const isSpeaking = rms > RMS_THRESHOLD || peak > PEAK_THRESHOLD;
 
             if (isSpeaking) {
-              if (silenceTimer) {
-                clearTimeout(silenceTimer);
-                silenceTimer = null;
-              }
-
-              // If starting a new speech burst, prepend the 200ms pre-roll
+              if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               if (speechBuffer.length === 0 && preRollBuffer.length > 0) {
                 speechBuffer.push(...preRollBuffer);
                 preRollBuffer = [];
               }
-
               speechBuffer.push(...inputData);
-
-              // 5-second continuous speech ceiling
-              const currentDurationSec = speechBuffer.length / SAMPLE_RATE;
-              if (currentDurationSec >= MAX_BATCH_DURATION_SEC) {
+              if (speechBuffer.length / SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) {
                 flushSpeechChunk();
               }
             } else {
-              // During silence, update circular 200ms pre-roll buffer
               preRollBuffer.push(...inputData);
               if (preRollBuffer.length > PRE_ROLL_SAMPLES) {
                 preRollBuffer.splice(0, preRollBuffer.length - PRE_ROLL_SAMPLES);
               }
-
-              // If we were recording active speech, start the 850ms breath pause debounce
               if (speechBuffer.length > 0) {
-                speechBuffer.push(...inputData); // Include tail of phoneme decay
+                speechBuffer.push(...inputData);
                 if (!silenceTimer) {
-                  silenceTimer = setTimeout(() => {
-                    flushSpeechChunk();
-                  }, PAUSE_DEBOUNCE_MS);
+                  silenceTimer = setTimeout(flushSpeechChunk, PAUSE_DEBOUNCE_MS);
                 }
               }
             }
@@ -1417,8 +1215,7 @@
             analyser.getByteFrequencyData(pcmData);
             let sum = 0;
             for (let i = 0; i < pcmData.length; i++) sum += pcmData[i];
-            const avg = sum / pcmData.length;
-            const pct = Math.min(100, Math.round((avg / 128) * 100));
+            const pct = Math.min(100, Math.round(((sum / pcmData.length) / 128) * 100));
             vuFill.style.width = pct + '%';
             animFrame = requestAnimationFrame(drawVU);
           }
@@ -1426,87 +1223,28 @@
 
           isStreaming = true;
           mainToggleBtn.classList.add('running');
-          mainToggleBtn.innerText = "⏹ STOP LIVE CAPTIONS";
-          modeButtonGroup.style.display = 'flex';
-          micStatus.innerText = "Mic: Broadcasting 16kHz";
-          micStatus.style.color = "#22c55e";
-
-          if (isArchiveArmed) {
-            startArchiveRecording();
-          }
+          mainToggleBtn.innerText = '⏹ STOP LIVE TRANSLATION';
+          micStatus.innerText = 'Mic: Live 16kHz';
+          micStatus.style.color = '#22c55e';
         } catch (err) {
-          alert("Error opening microphone: " + err.message);
+          alert('Error opening audio input: ' + err.message);
         }
       } else {
         isStreaming = false;
-        if (demoInterval) {
-          clearInterval(demoInterval);
-          demoInterval = null;
-        }
         if (animFrame) cancelAnimationFrame(animFrame);
         if (scriptProcessor) scriptProcessor.disconnect();
         if (audioStream) audioStream.getTracks().forEach(t => t.stop());
         if (audioContext) audioContext.close();
-
-        // Always finalize if recording or armed
-        if (isRecordingArchive || isArchiveArmed) {
-          stopArchiveRecording();
-        }
-
         vuFill.style.width = '0%';
         mainToggleBtn.classList.remove('running');
-        mainToggleBtn.innerText = "▶ START LIVE CAPTIONS";
-        modeButtonGroup.style.display = 'none';
-        micStatus.innerText = "Mic: Inactive";
-        micStatus.style.color = "var(--muted)";
+        mainToggleBtn.innerText = '▶ START LIVE TRANSLATION';
+        micStatus.innerText = 'Mic: Inactive';
+        micStatus.style.color = 'var(--muted)';
       }
     });
 
-    function updateModeUI(mode, isAuto = false, reason = "") {
-      currentMode = mode;
-      if (mode === "worship") {
-        preachingModeBtn.classList.remove('active-preach');
-        worshipModeBtn.classList.add('active-worship');
-        if (isAuto) {
-          worshipStatusBanner.className = "status-banner auto-muted";
-          worshipBannerText.innerText = "🎵 AUTO-GUARD: Congregational Singing Detected — Subtitles Auto-Muted";
-          worshipBannerBadge.innerText = "AUTO-MUTED";
-          adminLineActive.innerHTML = '<span style="color:#c084fc; font-weight:700;">🎵 Congregational Singing Detected — Subtitles Auto-Muted</span>';
-        } else {
-          worshipStatusBanner.className = "status-banner muted";
-          worshipBannerText.innerText = "■ MUTED: Worship / Congregational Singing (Subtitles Suppressed)";
-          worshipBannerBadge.innerText = "MUTED";
-          adminLineActive.innerHTML = '<span style="color:#f59e0b; font-weight:700;">Worship Song Mode — Subtitles Muted</span>';
-        }
-      } else {
-        worshipModeBtn.classList.remove('active-worship');
-        preachingModeBtn.classList.add('active-preach');
-        worshipStatusBanner.className = "status-banner live";
-        worshipBannerText.innerText = "● LIVE BROADCAST: Pastor Preaching Captions Active";
-        worshipBannerBadge.innerText = "LIVE";
-        adminLineActive.innerHTML = '<span style="color:#64748b; font-style:italic;">Listening for sermon speech...</span>';
-      }
-    }
-
-    preachingModeBtn.addEventListener('click', () => {
-      if (!isStreaming) return;
-      updateModeUI("sermon");
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "set_mode", mode: "sermon" }));
-      }
-      showToast("🎙️ Preaching Mode Active — Live Captions Resumed", "#16a34a");
-    });
-
-    worshipModeBtn.addEventListener('click', () => {
-      if (!isStreaming) return;
-      updateModeUI("worship");
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "set_mode", mode: "worship" }));
-      }
-      showToast("🎵 Worship Mode Active — Subtitles Muted", "#d97706");
-    });
-
-    // Connect WebSocket on boot immediately
+    updateLanguageUI(currentLanguage);
+    updateOverlayUI(currentOverlayStyle, currentOverlayScale);
     connectWebSocket();
   </script>
 </body>

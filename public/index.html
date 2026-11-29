@@ -3,19 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Spoken Light — Live Speech-to-Text Captions & Slicing for Local Churches</title>
-  <meta name="description" content="Unlimited live speech-to-text captions, native OBS lower-thirds, and automated sermon notes built right here in Central Wisconsin. Zero hour limits. Zero corporate bloat.">
+  <title>Spoken Light — Real-Time Live Translation for Broadcasts &amp; Events</title>
+  <meta name="description" content="Zero-hardware live speech translation into Spanish and 8+ languages for OBS streams, church broadcasts, schools, and community events. Built in Central Wisconsin.">
   <style>
     :root {
       --bg: #070a12;
       --card-bg: #0f172a;
       --card-border: #1e293b;
-      --accent: #2563eb;
-      --accent-glow: rgba(37, 99, 235, 0.35);
+      --accent: #10b981;
+      --blue: #2563eb;
       --gold: #f59e0b;
-      --gold-bg: rgba(245, 158, 11, 0.1);
-      --emerald: #16a34a;
-      --emerald-glow: rgba(22, 163, 74, 0.45);
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -25,35 +22,34 @@
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       line-height: 1.6;
-      padding: 0 16px 80px 16px;
+      padding: 0 16px 72px 16px;
     }
     .wrapper {
-      max-width: 1040px;
+      max-width: 1020px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 56px;
+      gap: 48px;
     }
-    /* Top Bar */
     .nav-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 24px 0;
+      padding: 22px 0;
       border-bottom: 1px solid var(--card-border);
       flex-wrap: wrap;
-      gap: 16px;
+      gap: 14px;
     }
     .brand {
-      font-size: 1.35rem;
+      font-size: 1.32rem;
       font-weight: 800;
       display: flex;
       align-items: center;
       gap: 8px;
     }
     .badge-wi {
-      background: #1e3a8a;
-      color: #93c5fd;
+      background: #064e3b;
+      color: #6ee7b7;
       font-size: 0.72rem;
       font-weight: 800;
       padding: 4px 10px;
@@ -63,394 +59,226 @@
     }
     .nav-links {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
       flex-wrap: wrap;
     }
     .btn-nav {
-      background: transparent;
       color: var(--muted);
       text-decoration: none;
       font-size: 0.9rem;
       font-weight: 600;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 8px;
       border: 1px solid transparent;
-      transition: all 0.2s ease;
     }
-    .btn-nav:hover {
-      color: #fff;
-      border-color: var(--card-border);
-    }
+    .btn-nav:hover { color: #fff; border-color: var(--card-border); }
     .btn-primary {
-      background: var(--accent);
+      background: linear-gradient(135deg, #059669, #047857);
       color: #fff;
       text-decoration: none;
-      font-size: 0.95rem;
+      font-size: 0.94rem;
       font-weight: 700;
       padding: 10px 18px;
       border-radius: 8px;
-      box-shadow: 0 4px 14px var(--accent-glow);
-      transition: all 0.2s ease;
       display: inline-flex;
       align-items: center;
       gap: 8px;
     }
-    .btn-primary:hover {
-      filter: brightness(1.15);
-      transform: translateY(-1px);
-    }
-
-    /* Hero Section */
     .hero {
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 20px;
-      padding-top: 24px;
+      gap: 18px;
+      padding-top: 18px;
     }
     .hero-tag {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: var(--gold-bg);
-      border: 1px solid rgba(245, 158, 11, 0.3);
-      color: var(--gold);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
       padding: 4px 14px;
       border-radius: 24px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-weight: 700;
     }
     .hero h1 {
-      font-size: 2.85rem;
+      font-size: 2.75rem;
       font-weight: 900;
-      line-height: 1.2;
-      max-width: 880px;
+      line-height: 1.18;
+      max-width: 840px;
       letter-spacing: -0.02em;
     }
     .hero h1 span {
-      background: linear-gradient(135deg, #60a5fa, #38bdf8);
+      background: linear-gradient(135deg, #34d399, #38bdf8);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
     .hero-p {
-      font-size: 1.15rem;
+      font-size: 1.12rem;
       color: var(--muted);
-      max-width: 740px;
+      max-width: 700px;
     }
-
-    /* BIG CALVARY WR, WI ACTION BUTTON */
-    .calvary-cta-container {
+    .cta-row {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 12px;
-      margin-top: 14px;
+      margin-top: 8px;
       width: 100%;
     }
-    .btn-calvary {
-      background: linear-gradient(135deg, #15803d 0%, #166534 100%);
+    .btn-hero {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
       color: #ffffff;
       text-decoration: none;
-      font-size: 1.45rem;
+      font-size: 1.32rem;
       font-weight: 900;
-      letter-spacing: 0.03em;
-      padding: 22px 42px;
-      border-radius: 16px;
-      border: 1.5px solid rgba(74, 222, 128, 0.4);
-      box-shadow: 0 12px 36px var(--emerald-glow), 0 0 20px rgba(34, 197, 94, 0.25);
+      letter-spacing: 0.02em;
+      padding: 20px 38px;
+      border-radius: 14px;
+      border: 1.5px solid rgba(110, 231, 183, 0.45);
+      box-shadow: 0 12px 32px rgba(16, 185, 129, 0.35);
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      text-align: center;
-      max-width: 90%;
+      gap: 10px;
+      transition: transform 0.15s ease, filter 0.15s ease;
     }
-    .btn-calvary:hover {
-      filter: brightness(1.15);
-      transform: translateY(-2px) scale(1.02);
-      box-shadow: 0 16px 44px rgba(22, 163, 74, 0.6);
-    }
-    .calvary-subtext {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: #86efac;
-      letter-spacing: 0.02em;
-    }
-    .hero-secondary-links {
+    .btn-hero:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .secondary-links {
       display: flex;
       gap: 12px;
       flex-wrap: wrap;
       justify-content: center;
-      margin-top: 6px;
     }
     .btn-secondary {
       background: #0f172a;
       border: 1px solid var(--card-border);
       color: #cbd5e1;
       text-decoration: none;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       font-weight: 700;
-      padding: 12px 20px;
+      padding: 11px 18px;
       border-radius: 10px;
-      transition: all 0.2s ease;
       display: inline-flex;
       align-items: center;
       gap: 6px;
     }
-    .btn-secondary:hover {
-      background: #1e293b;
-      border-color: var(--accent);
-      color: #ffffff;
-      transform: translateY(-1px);
-    }
-
-    /* Core Features */
-    .section-title {
-      font-size: 1.85rem;
-      font-weight: 800;
-      letter-spacing: -0.01em;
-      text-align: center;
-      margin-bottom: 8px;
-    }
-    .section-sub {
-      text-align: center;
-      color: var(--muted);
-      font-size: 1rem;
-      max-width: 650px;
-      margin: 0 auto 28px auto;
-    }
+    .btn-secondary:hover { background: #1e293b; border-color: var(--accent); color: #fff; }
     .features-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
     }
     .feature-card {
       background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 14px;
-      padding: 24px;
+      padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
-    .feature-icon {
-      font-size: 2rem;
-    }
-    .feature-card h3 {
-      font-size: 1.2rem;
-      font-weight: 800;
-      color: #fff;
-    }
-    .feature-card p {
-      font-size: 0.9rem;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-
-    /* Founder Note */
-    .founder-card {
-      background: #0d1527;
-      border: 1px solid #1e3a8a;
-      border-radius: 16px;
-      padding: 32px;
+    .feature-icon { font-size: 1.85rem; }
+    .feature-card h3 { font-size: 1.12rem; font-weight: 800; color: #fff; }
+    .feature-card p { font-size: 0.9rem; color: var(--muted); }
+    .lang-chips {
       display: flex;
-      gap: 24px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-    .founder-avatar {
-      width: 72px;
-      height: 72px;
-      border-radius: 50%;
-      background: #1e3a8a;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 2rem;
-      border: 2px solid #3b82f6;
-    }
-    .founder-content {
-      flex: 1;
-      min-width: 280px;
-    }
-    .founder-content h3 {
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: #fff;
-      margin-bottom: 6px;
-    }
-    .founder-content p {
-      font-size: 0.92rem;
-      color: #cbd5e1;
-      line-height: 1.6;
-    }
-
-    /* Console Links Footer Bar */
-    .console-links {
-      display: flex;
-      justify-content: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      padding-top: 24px;
-      border-top: 1px solid var(--card-border);
-    }
-    .console-link-btn {
-      background: #0f172a;
-      border: 1px solid var(--card-border);
-      color: #e2e8f0;
-      text-decoration: none;
-      font-size: 0.92rem;
-      font-weight: 700;
-      padding: 12px 20px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
       gap: 8px;
-      transition: all 0.2s ease;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-top: 6px;
     }
-    .console-link-btn:hover {
-      background: #1e293b;
-      border-color: var(--accent);
-      color: #ffffff;
+    .lang-chip {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      color: #e2e8f0;
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+    .footer-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding-top: 22px;
+      border-top: 1px solid var(--card-border);
+      color: var(--muted);
+      font-size: 0.86rem;
     }
   </style>
 </head>
 <body>
-
   <div class="wrapper">
-    <!-- TOP NAV -->
     <header class="nav-bar">
       <div class="brand">
-        🎙️ Spoken Light <span class="badge-wi">Central Wisconsin Built</span>
+        🌐 Spoken Light <span class="badge-wi">Live Edge Translation</span>
       </div>
       <nav class="nav-links">
-        <a href="/sermons?tenant=calvary" class="btn-nav">📖 Sermon Notes</a>
         <a href="/overlay?room=calvary" class="btn-nav" target="_blank">📺 OBS Overlay</a>
-        <a href="/booth?room=calvary" class="btn-primary" style="background: linear-gradient(135deg, #15803d, #166534);">⛪ Calvary Sound Booth &rarr;</a>
+        <a href="/live?room=calvary&lang=es" class="btn-nav" target="_blank">📖 Live Reader</a>
+        <a href="/booth?room=calvary" class="btn-primary">🎙️ Launch Console &rarr;</a>
       </nav>
     </header>
 
-    <!-- HERO SECTION -->
     <section class="hero">
       <div class="hero-tag">
-        📍 Hand-Crafted in Central Wisconsin • Zero Corporate Middlemen
+        ⚡ Zero-Hardware Live Speech Translation • Cloudflare Edge AI
       </div>
-      <h1>Live Broadcast Captions Built for <span>Church Soundboards</span>.</h1>
+      <h1>Real-Time <span>Translated Subtitles</span> for Any Live Broadcast.</h1>
       <p class="hero-p">
-        Spoken Light delivers unlimited live speech-to-text broadcast subtitles, instant OBS transparent lower-thirds, scripture-anchored chapter slicing, and post-service pastoral study notes.
+        Feed audio from your soundboard or computer mic and push instant Spanish or multi-language subtitles directly into OBS Studio or a standalone live reader—running in parallel with sub-second latency.
       </p>
 
-      <!-- BIG ZERO-BLOAT CALVARY BUTTON -->
-      <div class="calvary-cta-container">
-        <a href="/booth?room=calvary" class="btn-calvary">
-          ⛪ CALVARY BAPTIST CHURCH (WR, WI) &rarr;
-        </a>
-        <div class="calvary-subtext">
-          ⚡ Direct 1-Click Sanctuary Soundboard Console • Zero Logins • Zero Passwords
-        </div>
+      <div class="lang-chips">
+        <span class="lang-chip">🇪🇸 Español</span>
+        <span class="lang-chip">🇫🇷 Français</span>
+        <span class="lang-chip">🇩🇪 Deutsch</span>
+        <span class="lang-chip">🇧🇷 Português</span>
+        <span class="lang-chip">🇨🇳 中文</span>
+        <span class="lang-chip">🇰🇷 한국어</span>
+        <span class="lang-chip">🇻🇳 Tiếng Việt</span>
       </div>
 
-      <div class="hero-secondary-links">
-        <a href="/overlay?room=calvary" class="btn-secondary" target="_blank">
-          📺 Live OBS Transparent Overlay
+      <div class="cta-row">
+        <a href="/booth?room=calvary" class="btn-hero">
+          🎙️ OPEN LIVE TRANSLATOR CONSOLE &rarr;
         </a>
-        <a href="/sermons?tenant=calvary" class="btn-secondary">
-          📖 Pastoral Sermon Study Notes
-        </a>
-      </div>
-
-      <!-- THE GREAT COMMISSION RADIO TOWER VISUAL -->
-      <div style="width:100%; max-width:880px; margin-top:20px; border-radius:16px; overflow:hidden; border:1px solid #1e293b; background:#020617; box-shadow:0 24px 64px rgba(0,0,0,0.8); position:relative;">
-        <div style="position:relative; width:100%; height:auto; overflow:hidden;">
-          <img src="/tower.jpg" alt="Spoken Light — Remote Ridge Broadcast Tower & Mission Aircraft" style="width:100%; height:auto; display:block; filter:brightness(0.95);">
-          <div style="position:absolute; bottom:0; left:0; right:0; padding:24px; background:linear-gradient(180deg, transparent 0%, rgba(2,6,23,0.92) 80%, #020617 100%); display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
-            <div>
-              <div style="font-size:0.78rem; font-weight:800; color:#f59e0b; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px;">
-                THE GREAT COMMISSION IN THE DIGITAL AGE
-              </div>
-              <div style="font-size:1.15rem; font-weight:700; color:#f8fafc;">
-                "Go ye into all the world, and preach the gospel to every creature." — Mark 16:15
-              </div>
-            </div>
-            <div style="font-size:0.75rem; color:#64748b; font-family:monospace; font-weight:600;">
-              © 2026 DGC • John Dondlinger
-            </div>
-          </div>
+        <div class="secondary-links">
+          <a href="/overlay?room=calvary" class="btn-secondary" target="_blank">📺 OBS Transparent Overlay</a>
+          <a href="/overlay?room=calvary&lang=es" class="btn-secondary" target="_blank">🇪🇸 Spanish-Locked OBS Overlay</a>
+          <a href="/live?room=calvary&lang=es" class="btn-secondary" target="_blank">🌐 Standalone Live Reader</a>
         </div>
       </div>
     </section>
 
-    <!-- CORE FEATURES -->
-    <section>
-      <h2 class="section-title">Built for Real Church Soundboards</h2>
-      <p class="section-sub">Direct hardware ingest, instant Bible chapter detection, and zero-liability edge architecture.</p>
-      
-      <div class="features-grid">
-        <div class="feature-card">
-          <div class="feature-icon">📺</div>
-          <h3>Native OBS Transparent Lower-Third</h3>
-          <p>A 100% transparent browser source link (<code>/overlay?room=calvary</code>). Drops cleanly over your camera feed in OBS Studio with high-contrast ProPresenter-style typography and scripture banners.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">📖</div>
-          <h3>Scripture Anchor Auto-Slicing</h3>
-          <p>Listens in real-time. When the pastor speaks "Romans 8:28" or "John 3:16", Spoken Light automatically anchors the timeline, slices a new chapter, and highlights the verse.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">⌨️</div>
-          <h3>Single Spacebar Worship Mute</h3>
-          <p>Hit the soundboard keyboard spacebar during worship music to instantly mute subtitles so singing isn’t garbled. Hit it again when the sermon begins. Zero friction.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">🧠</div>
-          <h3>Post-Sermon Pastoral Notes</h3>
-          <p>The moment the service ends, Spoken Light generates an executive summary, 3 bulleted theological takeaways, and chapter sub-summaries for your pastor's newsletter or archive.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">🛡️</div>
-          <h3>15-Min Inactivity Auto-Finalizer</h3>
-          <p>If volunteers walk away after the postlude and leave the soundboard running, our Durable Object alarm automatically finalizes the record and seals the archive without human intervention.</p>
-        </div>
-
-        <div class="feature-card">
-          <div class="feature-icon">💾</div>
-          <h3>Dual-Channel Offline Safety</h3>
-          <p>Transcripts save directly to Cloudflare D1 while simultaneously keeping a local <code>.txt</code> backup in soundboard memory so you never lose a message even if the sanctuary router hiccups.</p>
-        </div>
+    <section class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">📺</div>
+        <h3>Direct OBS Broadcast Overlays</h3>
+        <p>Drop a transparent browser source straight into OBS. Switch languages live from the booth, or run separate language-locked OBS sources simultaneously off the same audio feed.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🌐</div>
+        <h3>Spanish &amp; 8+ Languages</h3>
+        <p>One Whisper pass transcribes spoken English, then fans out parallel translations only for active languages—delivering crisp, low-latency subtitles via Cloudflare Edge neural MT.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🧠</div>
+        <h3>Swappable Event Presets</h3>
+        <p>Switch speech recognition context between General Live Events, Church Services, or School/Community meetings with custom vocabulary terms—no hardcoded names or bloat.</p>
       </div>
     </section>
 
-    <!-- FOUNDER & CENTRAL WISCONSIN STORY -->
-    <section id="about" class="founder-card">
-      <div class="founder-avatar">🌲</div>
-      <div class="founder-content">
-        <h3>Built by John Dondlinger • Central Wisconsin Native</h3>
-        <p>
-          "I build high-reliability software right here in Wisconsin. When I saw local churches struggling to provide live subtitles for elderly and hearing-impaired parishioners—because Silicon Valley SaaS platforms were charging per-minute rates and locking them out with artificial 20-hour limits—I built Spoken Light.
-        </p>
-        <p style="margin-top: 10px;">
-          There are no foreign servers, no outsourced support queues, and no corporate investors dictating rate hikes. When you have a Sunday morning question or need your OBS soundboard dialed in, you speak directly with the guy who wrote the code."
-        </p>
-        <div style="margin-top: 14px; font-size: 0.88rem; color: #93c5fd; font-weight: 700;">
-          📞 Direct Inquiries: <a href="mailto:dondlingergeneralcontracting@gmail.com" style="color:#60a5fa; text-decoration:none;">dondlingergeneralcontracting@gmail.com</a> • Dondlinger General Contracting
-        </div>
-      </div>
-    </section>
-
-    <!-- FOOTER NAV -->
-    <footer class="console-links">
-      <a href="/booth?room=calvary" class="console-link-btn">⛪ Calvary Sound Booth Console</a>
-      <a href="/overlay?room=calvary" class="console-link-btn" target="_blank">📺 OBS Transparent Overlay</a>
-      <a href="/sermons?tenant=calvary" class="console-link-btn">📖 Pastor Sermon Notes Portal</a>
+    <footer class="footer-bar">
+      <div>Built in Central Wisconsin by <strong>John Dondlinger</strong> • Zero Corporate Middlemen</div>
+      <div><a href="mailto:dondlingergeneralcontracting@gmail.com" style="color:#6ee7b7; text-decoration:none;">dondlingergeneralcontracting@gmail.com</a></div>
     </footer>
   </div>
-
 </body>
 </html>
