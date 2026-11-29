@@ -11,9 +11,13 @@ routes = [
 enabled = true
 head_sampling_rate = 1
 
+[vars]
+MAINTENANCE_MODE = "true"
+
 [assets]
 directory = "public"
 binding = "ASSETS"
+run_worker_first = true
 
 [[durable_objects.bindings]]
 name = "CAPTION_DO"

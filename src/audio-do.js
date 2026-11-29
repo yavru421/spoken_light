@@ -2113,6 +2113,85 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       return new Response(null, { status: 204 });
     }
 
+    // Hard Maintenance / Standby Kill-Switch: blocks all AI, DO, D1, WebSocket, and UI routes
+    if (String(env.MAINTENANCE_MODE || "").toLowerCase() === "true") {
+      if (request.headers.get("Upgrade") === "websocket" || url.pathname.startsWith("/api/")) {
+        return new Response(JSON.stringify({
+          ok: false,
+          status: "maintenance",
+          error: "Spoken Light is temporarily offline for scheduled maintenance."
+        }), {
+          status: 503,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "3600",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"
+          }
+        });
+      }
+      const maintenanceHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spoken Light — Temporarily Offline</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #070a12;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 480px;
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 36px 28px;
+      text-align: center;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    }
+    .pill {
+      display: inline-block;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      font-size: 0.75rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.6rem; font-weight: 800; margin-bottom: 12px; }
+    p { color: #94a3b8; font-size: 0.96rem; line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="pill">Scheduled Standby</div>
+    <h1>Spoken Light Is Temporarily Offline</h1>
+    <p>Live translation services are currently paused while upgrades are being prepared. Please check back later.</p>
+  </div>
+</body>
+</html>`;
+      return new Response(maintenanceHtml, {
+        status: 503,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Retry-After": "3600",
+          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      });
+    }
+
     // Direct API: Live Caption Translation Diagnostic / Preview
     if (url.pathname === "/api/translate" && request.method === "POST") {
       try {
