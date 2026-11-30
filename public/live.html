@@ -53,6 +53,12 @@
       font-weight: 800;
       font-size: 1rem;
     }
+    .brand a { color: #fff; text-decoration: none; }
+    .room-title {
+      font-size: 0.84rem;
+      color: #94a3b8;
+      font-weight: 700;
+    }
     .status-pill {
       display: inline-flex;
       align-items: center;
@@ -83,16 +89,10 @@
       border-radius: 50%;
       background: currentColor;
     }
-    .controls {
+    .controls, .lang-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .lang-bar {
-      display: flex;
       gap: 6px;
-      align-items: center;
       flex-wrap: wrap;
     }
     .lang-pill {
@@ -110,16 +110,16 @@
       border-color: var(--accent);
       color: #ffffff;
     }
-    select, .mini-btn {
+    select, .mini-btn, input {
       background: #111827;
       color: #e2e8f0;
       border: 1px solid #334155;
       border-radius: 8px;
       padding: 6px 10px;
-      font-size: 0.82rem;
+      font-size: 0.84rem;
       font-weight: 700;
-      cursor: pointer;
     }
+    .mini-btn { cursor: pointer; }
     .mini-btn.active {
       border-color: var(--accent);
       color: #6ee7b7;
@@ -138,9 +138,49 @@
       margin: auto;
       text-align: center;
       color: var(--muted);
-      max-width: 420px;
+      max-width: 440px;
       line-height: 1.6;
       font-size: 1rem;
+    }
+    .join-card {
+      margin: auto;
+      width: 100%;
+      max-width: 420px;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: center;
+    }
+    .join-card h2 { font-size: 1.3rem; font-weight: 800; }
+    .join-card p { font-size: 0.9rem; color: var(--muted); }
+    .join-card input, .join-card select {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1rem;
+      background: #060a13;
+    }
+    .btn-join {
+      background: linear-gradient(135deg, #059669, #047857);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 13px;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .error-msg {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.85rem;
+      display: none;
     }
     .entry {
       transition: opacity 0.25s ease;
@@ -183,19 +223,20 @@
 </head>
 <body>
   <div class="app">
-    <header class="topbar">
+    <header class="topbar" id="readerTopbar">
       <div class="topbar-row">
         <div class="brand">
-          <span>🌐 Spoken Light</span>
-          <span id="statusPill" class="status-pill offline"><span class="dot"></span> Connecting</span>
+          <a href="/">🌐 Spoken Light</a>
+          <span id="roomDisplayName" class="room-title"></span>
+          <span id="statusPill" class="status-pill offline" style="display:none;"><span class="dot"></span> Connecting</span>
         </div>
-        <div class="controls">
+        <div class="controls" id="readerControls" style="display:none;">
           <button id="btnSmaller" class="mini-btn" type="button">A−</button>
           <button id="btnLarger" class="mini-btn" type="button">A+</button>
-          <button id="btnShowEn" class="mini-btn" type="button">EN Sub</button>
+          <button id="btnShowOrig" class="mini-btn" type="button">Original</button>
         </div>
       </div>
-      <div class="lang-bar">
+      <div class="lang-bar" id="langBar" style="display:none;">
         <button type="button" class="lang-pill" data-lang="es">🇪🇸 Español</button>
         <button type="button" class="lang-pill" data-lang="en">🇺🇸 English</button>
         <select id="langSelect" aria-label="Choose Language">
@@ -214,7 +255,27 @@
     <div id="pauseBanner" class="pause-banner">⏸ Translation paused during music or break</div>
 
     <main id="feed" class="feed">
-      <div id="emptyState" class="empty-state">
+      <div id="joinCard" class="join-card" style="display:none;">
+        <h2>Join a Live Translation Room</h2>
+        <p>Enter the room code shared by your host. No sign-in required.</p>
+        <div id="joinError" class="error-msg"></div>
+        <form id="roomEntryForm" style="display:flex; flex-direction:column; gap:10px;">
+          <input id="entryRoomSlug" type="text" placeholder="Room code (e.g. grace)" autocomplete="off" required>
+          <select id="entryLang" aria-label="Preferred language">
+            <option value="es">🇪🇸 Español (Spanish)</option>
+            <option value="en">🇺🇸 English</option>
+            <option value="fr">🇫🇷 Français (French)</option>
+            <option value="de">🇩🇪 Deutsch (German)</option>
+            <option value="pt">🇧🇷 Português (Portuguese)</option>
+            <option value="zh">🇨🇳 中文 (Chinese)</option>
+            <option value="ko">🇰🇷 한국어 (Korean)</option>
+            <option value="vi">🇻🇳 Tiếng Việt (Vietnamese)</option>
+          </select>
+          <button type="submit" class="btn-join">Join Room &rarr;</button>
+        </form>
+      </div>
+
+      <div id="emptyState" class="empty-state" style="display:none;">
         Connected and waiting for live speech.<br>
         Translated captions will appear here automatically.
       </div>
@@ -223,21 +284,51 @@
 
   <script>
     const urlParams = new URLSearchParams(window.location.search);
-    const room = (urlParams.get('room') || urlParams.get('tenant') || 'calvary').toLowerCase();
+    const rawRoom = (urlParams.get('room') || urlParams.get('tenant') || '').trim().toLowerCase();
     let currentLang = (urlParams.get('lang') || localStorage.getItem('spoken_light_reader_lang') || 'es').toLowerCase();
     let fontScale = parseFloat(localStorage.getItem('spoken_light_reader_scale') || '1.0');
-    let showEnglish = localStorage.getItem('spoken_light_reader_show_en') === '1';
+    let showOriginal = localStorage.getItem('spoken_light_reader_show_en') === '1';
     let ws = null;
     let pingInterval = null;
     let entries = [];
+    let roomMeta = null;
 
     const feed = document.getElementById('feed');
+    const joinCard = document.getElementById('joinCard');
+    const joinError = document.getElementById('joinError');
     const emptyState = document.getElementById('emptyState');
     const statusPill = document.getElementById('statusPill');
+    const roomDisplayName = document.getElementById('roomDisplayName');
+    const readerControls = document.getElementById('readerControls');
+    const langBar = document.getElementById('langBar');
     const pauseBanner = document.getElementById('pauseBanner');
     const langSelect = document.getElementById('langSelect');
     const langPills = document.querySelectorAll('.lang-pill');
-    const btnShowEn = document.getElementById('btnShowEn');
+    const btnShowOrig = document.getElementById('btnShowOrig');
+
+    function showJoinCard(errorMsg = '') {
+      joinCard.style.display = 'flex';
+      emptyState.style.display = 'none';
+      statusPill.style.display = 'none';
+      readerControls.style.display = 'none';
+      langBar.style.display = 'none';
+      document.getElementById('entryLang').value = currentLang;
+      if (rawRoom) document.getElementById('entryRoomSlug').value = rawRoom;
+      if (errorMsg) {
+        joinError.textContent = errorMsg;
+        joinError.style.display = 'block';
+      } else {
+        joinError.style.display = 'none';
+      }
+    }
+
+    document.getElementById('roomEntryForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const slug = (document.getElementById('entryRoomSlug').value || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+      const lang = document.getElementById('entryLang').value || 'es';
+      if (!slug) return;
+      window.location.href = `/live?room=${encodeURIComponent(slug)}&lang=${encodeURIComponent(lang)}`;
+    });
 
     function applyFontScale() {
       fontScale = Math.round(Math.max(0.75, Math.min(1.8, fontScale)) * 100) / 100;
@@ -251,9 +342,9 @@
       langPills.forEach(p => p.classList.toggle('active', p.dataset.lang === currentLang));
     }
 
-    function applyShowEnUI() {
-      localStorage.setItem('spoken_light_reader_show_en', showEnglish ? '1' : '0');
-      btnShowEn.classList.toggle('active', showEnglish);
+    function applyShowOrigUI() {
+      localStorage.setItem('spoken_light_reader_show_en', showOriginal ? '1' : '0');
+      btnShowOrig.classList.toggle('active', showOriginal);
       renderFeed();
     }
 
@@ -269,7 +360,7 @@
     langSelect.addEventListener('change', () => setLanguage(langSelect.value));
     document.getElementById('btnSmaller').addEventListener('click', () => { fontScale -= 0.1; applyFontScale(); });
     document.getElementById('btnLarger').addEventListener('click', () => { fontScale += 0.1; applyFontScale(); });
-    btnShowEn.addEventListener('click', () => { showEnglish = !showEnglish; applyShowEnUI(); });
+    btnShowOrig.addEventListener('click', () => { showOriginal = !showOriginal; applyShowOrigUI(); });
 
     function setStatus(state, label) {
       statusPill.className = `status-pill ${state}`;
@@ -277,6 +368,7 @@
     }
 
     function renderFeed() {
+      if (!roomMeta) return;
       if (entries.length === 0) {
         emptyState.style.display = 'block';
         return;
@@ -288,7 +380,7 @@
         const dist = entries.length - 1 - idx;
         div.className = 'entry ' + (dist === 0 ? 'latest' : dist === 1 ? 'recent' : 'past');
         div.textContent = item.text;
-        if (showEnglish && item.sourceText && item.sourceText !== item.text) {
+        if (showOriginal && item.sourceText && item.sourceText !== item.text) {
           const src = document.createElement('div');
           src.className = 'entry-source';
           src.textContent = item.sourceText;
@@ -311,12 +403,13 @@
     }
 
     function connectWS() {
+      if (!roomMeta) return;
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(room)}&role=viewer&lang=${encodeURIComponent(currentLang)}`);
+      ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(roomMeta.slug)}&role=viewer&lang=${encodeURIComponent(currentLang)}`);
 
       ws.onopen = () => {
-        setStatus('', `Live • ${room.toUpperCase()}`);
+        setStatus('', 'Live');
         if (pingInterval) clearInterval(pingInterval);
         pingInterval = setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
@@ -328,7 +421,7 @@
           const data = JSON.parse(event.data);
           if (data.type === 'caption' && data.text) {
             pauseBanner.classList.remove('visible');
-            setStatus('', `Live • ${room.toUpperCase()}`);
+            setStatus('', 'Live');
             pushEntry(data.text, data.sourceText || '');
           } else if (data.type === 'mode_change') {
             if (data.mode === 'worship') {
@@ -336,7 +429,7 @@
               setStatus('paused', 'Paused');
             } else {
               pauseBanner.classList.remove('visible');
-              setStatus('', `Live • ${room.toUpperCase()}`);
+              setStatus('', 'Live');
             }
           } else if (data.type === 'clear') {
             entries = [];
@@ -351,26 +444,56 @@
         ws = null;
         if (pingInterval) { clearInterval(pingInterval); pingInterval = null; }
         setStatus('offline', 'Reconnecting...');
-        setTimeout(connectWS, 2000);
+        setTimeout(connectWS, 2500);
       };
     }
 
     async function requestWakeLock() {
       try {
-        if ('wakeLock' in navigator) {
-          await navigator.wakeLock.request('screen');
-        }
+        if ('wakeLock' in navigator) await navigator.wakeLock.request('screen');
       } catch (_) {}
     }
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') requestWakeLock();
     });
 
-    applyFontScale();
-    applyLangUI();
-    applyShowEnUI();
-    requestWakeLock();
-    connectWS();
+    async function init() {
+      applyFontScale();
+      applyLangUI();
+      applyShowOrigUI();
+
+      if (!rawRoom) {
+        showJoinCard();
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(rawRoom)}`);
+        if (!res.ok) {
+          showJoinCard(`Room "${rawRoom}" was not found. Double-check the room code with your host.`);
+          return;
+        }
+        const data = await res.json();
+        roomMeta = data.room;
+        if (!urlParams.get('lang') && roomMeta.defaultTargetLang && !localStorage.getItem('spoken_light_reader_lang')) {
+          currentLang = roomMeta.defaultTargetLang;
+          applyLangUI();
+        }
+        roomDisplayName.textContent = `• ${roomMeta.displayName || roomMeta.slug}`;
+        document.title = `${roomMeta.displayName || roomMeta.slug} — Spoken Light Live`;
+        joinCard.style.display = 'none';
+        emptyState.style.display = 'block';
+        statusPill.style.display = 'inline-flex';
+        readerControls.style.display = 'flex';
+        langBar.style.display = 'flex';
+        requestWakeLock();
+        connectWS();
+      } catch (_) {
+        showJoinCard('Unable to reach server. Please try again.');
+      }
+    }
+
+    init();
   </script>
 </body>
 </html>

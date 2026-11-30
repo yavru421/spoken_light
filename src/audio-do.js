@@ -1,3 +1,15 @@
+import {
+  canOperateRoom,
+  computeWavBilledSeconds,
+  deductTranscriptionSeconds,
+  getRoomBySlug,
+  getSessionContext,
+  handleAuthAndAdminRoutes,
+  hasAvailableQuota,
+  jsonResponse,
+  normalizeRoomSlug
+} from "./auth.js";
+
 const PROFANITY_PATTERN = /\b(motherfuck\w*|fuck\w*|fck\w*|shit\w*|bullshit\w*|damn\w*|dammit|hell\b|bitch\w*|bastard\w*|asshole\w*|crap\w*|piss\w*|dick\w*|cock\w*|pussy\w*|cunt\w*|slut\w*|whore\w*|nigger\w*|nigga\w*|faggot\w*|retard\w*)\b/i;
 
 const BANNED_HALLUCINATIONS = [
@@ -731,9 +743,10 @@ export class CaptionDurableObject {
       const reqLang = url.searchParams.get("lang");
       const socketLang = reqLang ? normalizeLanguage(reqLang) : null;
       const socketRole = (url.searchParams.get("role") || "overlay").toLowerCase();
+      const isAuthorized = request.headers.get("X-WS-Authorized") === "1";
       try {
         if (typeof server.serializeAttachment === "function") {
-          server.serializeAttachment({ lang: socketLang, role: socketRole });
+          server.serializeAttachment({ lang: socketLang, role: socketRole, authorized: isAuthorized });
         }
       } catch (_) {}
       const effectiveLang = socketLang || this.targetLanguage || "es";
@@ -741,10 +754,8 @@ export class CaptionDurableObject {
         type: "status",
         text: "Connected to Spoken Light Live Translator",
         tenantId: this.tenantId,
+        authorized: isAuthorized,
         mode: this.currentMode,
-        isRecording: this.isRecordingArchive,
-        sermonId: this.currentSermonId,
-        currentChapter: this.currentChapterTitle,
         overlayStyle: this.overlayStyle,
         overlayScale: this.overlayScale,
         sourceLanguage: this.sourceLanguage,
@@ -760,447 +771,33 @@ export class CaptionDurableObject {
 
     if (url.pathname === "/api/stats") {
       const sockets = this.state.getWebSockets ? this.state.getWebSockets().length : 0;
-      return new Response(JSON.stringify({
-        tenantId: this.tenantId,
+      return jsonResponse({
+        room: this.tenantId,
         mode: this.currentMode,
         sourceLanguage: this.sourceLanguage,
         targetLanguage: this.targetLanguage,
         activeSockets: sockets,
-        isRecording: this.isRecordingArchive,
-        currentSermonId: this.currentSermonId,
-        currentChapter: this.currentChapterTitle
-      }, null, 2), {
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-      });
-    }
-
-    if (url.pathname === "/api/archive/status") {
-      return new Response(JSON.stringify({
-        tenantId: this.tenantId,
-        isRecording: this.isRecordingArchive,
-        sermonId: this.currentSermonId,
-        metadata: this.sermonMetadata,
-        scripturesCount: this.scripturesDetected.size,
-        captionCount: this.sermonCaptions.length,
-        chaptersCount: this.sermonChapters.length,
-        currentChapter: this.currentChapterTitle
-      }, null, 2), {
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-      });
-    }
-
-    if (url.pathname === "/api/archive/start" && request.method === "POST") {
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-      try {
-        let body = {};
-        try { body = await request.json(); } catch(e) {}
-        const sermonId = "sermon_" + Date.now();
-        const now = new Date();
-        const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-        let title = (body.title && body.title.trim()) || "Sunday Morning Service";
-        if (!title.includes(String(now.getFullYear()))) {
-          title = `${title} - ${dateStr} (${timeStr})`;
-        }
-        const speaker = (body.speaker && body.speaker.trim()) || "Pastor J";
-        const tenant = (body.tenant_id && body.tenant_id.trim()) || this.tenantId || "calvary";
-        this.tenantId = tenant;
-        const nowIso = new Date().toISOString().slice(0, 10);
-
-        this.isRecordingArchive = true;
-        this.currentSermonId = sermonId;
-        this.lastAudioActivityTime = Date.now();
-        this.sermonMetadata = { title, speaker, startTime: Date.now() };
-        this.sermonCaptions = [];
-        this.scripturesDetected.clear();
-        this.sermonChapters = [{
-          chapter_index: 1,
-          title: "Opening & Scripture Reading",
-          start_time_ms: 0,
-          end_time_ms: null,
-          scripture_anchor: null
-        }];
-        this.currentChapterIndex = 1;
-        this.currentChapterStartTimeMs = 0;
-        this.currentChapterTitle = "Opening & Scripture Reading";
-        this.currentChapterAnchor = null;
-
-        if (this.env.DB) {
-          await this.env.DB.prepare("INSERT INTO sermons (id, tenant_id, title, speaker, service_date, status) VALUES (?, ?, ?, ?, ?, 'recording')")
-            .bind(sermonId, this.tenantId, title, speaker, nowIso).run();
-          await this.env.DB.prepare("INSERT INTO sermon_chapters (tenant_id, sermon_id, chapter_index, title, start_time_ms) VALUES (?, ?, ?, ?, 0)")
-            .bind(this.tenantId, sermonId, 1, "Opening & Scripture Reading").run();
-        }
-
-        // Arm Durable Object 15-minute Inactivity Auto-Finalizer
-        await this.setInactivityAlarm();
-
-        this.broadcast({
-          type: "archive_status",
-          tenantId: this.tenantId,
-          isRecording: true,
-          sermonId,
-          title,
-          speaker,
-          currentChapter: "Opening & Scripture Reading",
-          chaptersCount: 1
-        });
-
-        return new Response(JSON.stringify({ success: true, sermonId, title, speaker, tenantId: this.tenantId }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ success: false, error: e.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
-    }
-
-    if (url.pathname === "/api/archive/stop" && request.method === "POST") {
-      if (!this.isRecordingArchive || !this.currentSermonId) {
-        return new Response(JSON.stringify({ success: false, error: "No active sermon recording in progress." }), {
-          status: 400,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
-
-      const sermonId = this.currentSermonId;
-      const metadata = { ...this.sermonMetadata };
-      const scriptures = Array.from(this.scripturesDetected.keys());
-      const durationSec = Math.max(1, Math.round((Date.now() - (metadata.startTime || Date.now())) / 1000));
-      const chapters = [...this.sermonChapters];
-
-      await this.enqueueSermonArchive(sermonId, metadata, durationSec, scriptures, chapters);
-
-      return new Response(JSON.stringify({ success: true, sermonId, status: "queued" }), {
-        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-      });
-    }
-
-    if (url.pathname === "/api/auth/login" && request.method === "POST") {
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-      try {
-        const body = await request.json();
-        const username = body.username ? body.username.trim() : "";
-        const password = body.password ? body.password.trim() : "";
-        const tenant = body.tenant_id ? body.tenant_id.trim() : (this.tenantId || "calvary");
-
-        let valid = false;
-        let role = "operator";
-
-        if (username === "booth" && (password === "calvary" || password === "church123")) {
-          valid = true;
-        } else {
-          const user = await this.env.DB.prepare("SELECT username, tenant_id, password_hash, role FROM booth_users WHERE username = ? AND (tenant_id = ? OR tenant_id = 'calvary')")
-            .bind(username, tenant).first();
-          if (user && user.password_hash === password) {
-            valid = true;
-            role = user.role;
-          }
-        }
-
-        if (!valid) {
-          return new Response(JSON.stringify({ success: false, error: "Invalid username or password" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
-        }
-
-        const token = "booth_" + btoa(`${tenant}:${username}:${Date.now()}`);
-        return new Response(JSON.stringify({
-          success: true,
-          token,
-          user: { username, role, tenantId: tenant }
-        }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ success: false, error: e.message }), {
-          status: 400,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
-    }
-
-    if (url.pathname === "/api/tenants" && request.method === "GET") {
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-      try {
-        const tenants = await this.env.DB.prepare("SELECT id, name, subdomain, custom_domain, branding_json FROM tenants ORDER BY name ASC").all();
-        return new Response(JSON.stringify(tenants.results || []), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-      }
-    }
-
-    if (url.pathname === "/api/sermons" && request.method === "GET") {
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-      try {
-        const filterTenant = url.searchParams.get("tenant") || this.tenantId;
-        let query = `
-          SELECT s.id, s.tenant_id, s.title, s.speaker, s.service_date, s.summary, s.key_points, s.duration_seconds, s.word_count, s.wpm, s.status, s.created_at,
-            (SELECT COUNT(*) FROM sermon_scriptures sc WHERE sc.sermon_id = s.id) AS scripture_count,
-            (SELECT COUNT(*) FROM sermon_chapters ch WHERE ch.sermon_id = s.id) AS chapter_count
-          FROM sermons s
-        `;
-        let stmt;
-        if (filterTenant && filterTenant !== "all") {
-          query += " WHERE s.tenant_id = ? AND (s.status != 'recording' OR s.word_count > 0 OR s.duration_seconds > 60) ORDER BY s.created_at DESC LIMIT 50";
-          stmt = this.env.DB.prepare(query).bind(filterTenant);
-        } else {
-          query += " WHERE (s.status != 'recording' OR s.word_count > 0 OR s.duration_seconds > 60) ORDER BY s.created_at DESC LIMIT 50";
-          stmt = this.env.DB.prepare(query);
-        }
-
-        const rows = await stmt.all();
-        return new Response(JSON.stringify(rows.results || []), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-      }
-    }
-
-    if (url.pathname.startsWith("/api/sermons/") && url.pathname.endsWith("/reprocess") && request.method === "POST") {
-      const parts = url.pathname.split("/");
-      const sermonId = parts[3];
-      if (!sermonId) return new Response("Not found", { status: 404 });
-
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-
-      try {
-        const sermon = await this.env.DB.prepare("SELECT * FROM sermons WHERE id = ?").bind(sermonId).first();
-        if (!sermon) return new Response(JSON.stringify({ error: "Sermon not found" }), { status: 404 });
-
-        const captionsRows = await this.env.DB.prepare("SELECT timestamp_ms, text FROM sermon_captions WHERE sermon_id = ? ORDER BY timestamp_ms ASC").bind(sermonId).all();
-        const captions = (captionsRows && captionsRows.results) || [];
-        const captionsText = captions.map(c => c.text).join(" ");
-        const words = captionsText.split(/\s+/).filter(Boolean);
-        const wordCount = words.length;
-        const durationSec = sermon.duration_seconds || Math.round((captions[captions.length - 1]?.timestamp_ms || 60000) / 1000);
-        const activeMinutes = Math.max(0.1, durationSec / 60);
-        const wpm = Math.round(wordCount / activeMinutes);
-
-        let summary = sermon.summary && sermon.summary !== "Sermon transcript recorded and archived." ? sermon.summary : "Sermon transcript recorded and archived.";
-        let keyPointsJson = sermon.key_points || "[]";
-        const scriptures = [];
-
-        if (wordCount >= 20 && this.env.AI) {
-          const prompt = `You are an assistant for ${sermon.tenant_id === 'calvary' ? 'Calvary Baptist Church' : 'Christian Church Ministry'}. Extract 2-3 direct verbatim quotes spoken by the pastor/speaker that summarize the message of the sermon, provide 3 key biblical takeaways as bullet points, and extract all biblical scriptures or passages referenced or read (e.g. "James 3:1-12", "James 1:27", "1 Kings 20:11", "Matthew 18:6").\n\nCRITICAL INVARIANT: The summary MUST NOT be an AI interpretation, paraphrase, or synthetic commentary. The summary MUST consist ONLY of direct, word-for-word verbatim quotes spoken by ${sermon.speaker || 'the pastor'} extracted directly from the provided transcript (each quote enclosed in quotation marks). Every sentence in the summary must be an exact quote from the speaker.\n\nSpeaker: ${sermon.speaker}\nTitle: ${sermon.title}\n\nTranscript:\n${captionsText.slice(0, 7000)}\n\nFormat your response strictly as valid JSON with keys "summary" (string containing ONLY direct verbatim quotes in quotation marks), "key_points" (array of strings), and "scriptures" (array of strings, e.g. ["James 3:1-12", "James 1:27"]). Do NOT include code block markdown or any other text.`;
-          const aiResponse = await runWorkersAi(this.env, prompt, 1024);
-          if (aiResponse) {
-            try {
-              let cleaned = aiResponse.trim().replace(/^```json\s*/i, '').replace(/\s*```$/i, '').trim();
-              cleaned = cleaned.replace(/:\s*`([\s\S]*?)`\s*(,|})/g, (m, g, end) => `: ${JSON.stringify(g)}${end}`);
-              const parsed = JSON.parse(cleaned);
-              if (parsed.summary) {
-                summary = Array.isArray(parsed.summary) ? parsed.summary.join(" ") : String(parsed.summary);
-              }
-              if (Array.isArray(parsed.key_points)) keyPointsJson = JSON.stringify(parsed.key_points);
-              if (Array.isArray(parsed.scriptures)) {
-                parsed.scriptures.forEach(s => { if (s && typeof s === 'string') scriptures.push(s.trim()); });
-              }
-            } catch {
-              const matchSum = aiResponse.match(/"summary"\s*:\s*[`"']?([\s\S]*?)(?:[`"']\s*(?:,|\n\s*"|\})|$)/i);
-              if (matchSum && matchSum[1]) {
-                summary = matchSum[1].trim().replace(/^["']|["']$/g, '');
-              } else {
-                summary = aiResponse.slice(0, 500);
-              }
-            }
-          }
-        }
-
-        // Merge deterministic regex scriptures
-        const regexScriptures = extractScripturesFromText(captionsText);
-        for (const ref of regexScriptures) {
-          if (!scriptures.includes(ref)) scriptures.push(ref);
-        }
-
-        // Delete previous scriptures and re-insert
-        await this.env.DB.prepare("DELETE FROM sermon_scriptures WHERE sermon_id = ?").bind(sermonId).run();
-        for (const ref of scriptures) {
-          if (!ref || typeof ref !== 'string') continue;
-          const cleanRef = ref.trim();
-          if (!cleanRef) continue;
-          const m = cleanRef.match(/^([1-3]?\s*[A-Za-z]+(?:\s+[A-Za-z]+)?)\s+(\d+)(?::(\d+))?/);
-          const book = m ? m[1].trim() : cleanRef;
-          const chapterNum = m && m[2] ? parseInt(m[2], 10) : null;
-          const verseNum = m && m[3] ? parseInt(m[3], 10) : null;
-          await this.env.DB.prepare(`
-            INSERT INTO sermon_scriptures (tenant_id, sermon_id, reference, book, chapter, verse, detected_at_ms)
-            VALUES (?, ?, ?, ?, ?, ?, 0)
-          `).bind(sermon.tenant_id, sermonId, cleanRef, book, chapterNum, verseNum).run().catch(console.error);
-        }
-
-        // Chapter synthesis
-        const chRes = await this.env.DB.prepare("SELECT chapter_index, title, start_time_ms, end_time_ms, scripture_anchor, summary FROM sermon_chapters WHERE sermon_id = ? ORDER BY chapter_index ASC").bind(sermonId).all();
-        const chapterList = (chRes && chRes.results) || [];
-        for (const ch of chapterList) {
-          const startMs = ch.start_time_ms || 0;
-          const endMs = (ch.end_time_ms !== null && ch.end_time_ms !== undefined) ? ch.end_time_ms : (durationSec * 1000 || Infinity);
-          const chCaptions = captions.filter(c => c.timestamp_ms >= startMs && c.timestamp_ms <= endMs);
-          const chText = chCaptions.map(c => c.text).join(" ");
-          const chWords = chText.split(/\s+/).filter(Boolean);
-          if (chWords.length >= 15 && this.env.AI) {
-            try {
-              const chPrompt = `You are a pastoral study assistant for ${sermon.tenant_id === 'calvary' ? 'Calvary Baptist Church' : 'Christian Church Ministry'}.\nExtract 1 concise direct verbatim quote spoken by the pastor/speaker in this chapter segment that anchors the biblical teaching.\n\nCRITICAL INVARIANT: The summary MUST be an exact, word-for-word quote spoken by ${sermon.speaker || 'the speaker'} from the transcript, enclosed in quotation marks. Do NOT paraphrase, summarize, or add external commentary.\n\nChapter Title: ${ch.title}\n${ch.scripture_anchor ? `Scripture Anchor: ${ch.scripture_anchor}\n` : ''}Transcript:\n${chText.slice(0, 3000)}\n\nRespond with ONLY the exact direct verbatim quote spoken by the speaker, enclosed in quotation marks. No markdown, no filler.`;
-              const chAiRes = await runWorkersAi(this.env, chPrompt, 120);
-              if (chAiRes) {
-                const chSummary = chAiRes.trim();
-                await this.env.DB.prepare("UPDATE sermon_chapters SET summary = ? WHERE sermon_id = ? AND chapter_index = ?")
-                  .bind(chSummary, sermonId, ch.chapter_index).run();
-              }
-            } catch (err) {}
-          }
-        }
-
-        // Update sermon in D1
-        await this.env.DB.prepare(`
-          UPDATE sermons
-          SET summary = ?, key_points = ?, duration_seconds = ?, word_count = ?, wpm = ?, status = 'archived', updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).bind(summary, keyPointsJson, durationSec, wordCount, wpm, sermonId).run();
-
-        return new Response(JSON.stringify({ ok: true, sermonId, summary, keyPoints: JSON.parse(keyPointsJson), scriptures, wordCount, wpm }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
-    }
-
-    if (url.pathname.startsWith("/api/sermons/") && request.method === "GET") {
-      const parts = url.pathname.split("/");
-      const sermonId = parts[3];
-      const subResource = parts[4];
-      if (!sermonId) return new Response("Not found", { status: 404 });
-
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-
-      try {
-        if (subResource === "chapters") {
-          const chapters = await this.env.DB.prepare("SELECT chapter_index, title, start_time_ms, end_time_ms, scripture_anchor, summary FROM sermon_chapters WHERE sermon_id = ? ORDER BY chapter_index ASC").bind(sermonId).all();
-          return new Response(JSON.stringify(chapters.results || []), {
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
-        }
-
-        const sermon = await this.env.DB.prepare("SELECT * FROM sermons WHERE id = ?").bind(sermonId).first();
-        if (!sermon) return new Response(JSON.stringify({ error: "Sermon not found" }), { status: 404 });
-
-        const scriptures = await this.env.DB.prepare("SELECT reference, book, chapter, verse, detected_at_ms FROM sermon_scriptures WHERE sermon_id = ? ORDER BY detected_at_ms ASC").bind(sermonId).all();
-        const chapters = await this.env.DB.prepare("SELECT chapter_index, title, start_time_ms, end_time_ms, scripture_anchor, summary FROM sermon_chapters WHERE sermon_id = ? ORDER BY chapter_index ASC").bind(sermonId).all();
-        const captions = await this.env.DB.prepare("SELECT timestamp_ms, text FROM sermon_captions WHERE sermon_id = ? ORDER BY timestamp_ms ASC").bind(sermonId).all();
-
-        return new Response(JSON.stringify({
-          sermon,
-          scriptures: scriptures.results || [],
-          chapters: chapters.results || [],
-          captions: captions.results || []
-        }, null, 2), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ error: e.message }), { status: 500, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-      }
-    }
-
-    if (url.pathname === "/api/context" && request.method === "GET") {
-      try {
-        if (!this.tablesEnsured && this.env.DB) {
-          await ensureTables(this.env.DB);
-          this.tablesEnsured = true;
-        }
-        let ctxRow = null;
-        if (this.env.DB) {
-          ctxRow = await this.env.DB.prepare("SELECT theological_context, context_string FROM context ORDER BY id DESC LIMIT 1").first();
-        }
-        return new Response(JSON.stringify({
-          ok: true,
-          theological_context: ctxRow ? ctxRow.theological_context : (this.d1Context || ""),
-          context_string: ctxRow ? ctxRow.context_string : (this.d1Context || "")
-        }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
-    }
-
-    if (url.pathname === "/api/context" && request.method === "POST") {
-      try {
-        if (!this.tablesEnsured && this.env.DB) {
-          await ensureTables(this.env.DB);
-          this.tablesEnsured = true;
-        }
-        const body = await request.json();
-        const newContext = (body.theological_context || body.context_string || body.context || "").trim();
-        if (!newContext) {
-          return new Response(JSON.stringify({ ok: false, error: "Context string required" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
-        }
-        if (this.env.DB) {
-          await this.env.DB.prepare("INSERT INTO context (theological_context, context_string) VALUES (?, ?)")
-            .bind(newContext, newContext).run();
-        }
-        this.d1Context = newContext;
-        this.d1ContextFetchedAt = Date.now();
-        return new Response(JSON.stringify({ ok: true, message: "Theological context updated", context: newContext }), {
-          status: 200,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
+        contextPreset: this.contextPreset
+      }, 200);
     }
 
     if (url.pathname === "/api/transcribe" && request.method === "POST") {
       try {
+        const verifiedAccountId = request.headers.get("X-Verified-Account-Id") || "";
+        if (!verifiedAccountId) {
+          return jsonResponse({ ok: false, error: "Authentication required." }, 401);
+        }
+
         if (this.currentMode === "worship") {
-          return new Response(JSON.stringify({ ok: true, text: "", paused: true }), {
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
+          return jsonResponse({ ok: true, text: "", paused: true, billedSeconds: 0 }, 200);
         }
 
         const wavBuffer = await request.arrayBuffer();
         if (!wavBuffer || wavBuffer.byteLength < 1000) {
-          return new Response(JSON.stringify({ ok: false, error: "Empty or invalid WAV buffer" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
+          return jsonResponse({ ok: false, error: "Empty or invalid WAV buffer" }, 400);
         }
+
+        const billedSeconds = computeWavBilledSeconds(wavBuffer.byteLength);
 
         // 1. Retrieve sliding-window continuity from client headers
         const base64Context = request.headers.get("X-Context-Continuity") || "";
@@ -1266,6 +863,17 @@ export class CaptionDurableObject {
           }
         }
         const whisperMs = Date.now() - tWhisper0;
+
+        // Server-side metering deduction (runs whenever audio hits Workers AI)
+        const quota = await deductTranscriptionSeconds(this.env.DB, verifiedAccountId, this.tenantId, billedSeconds);
+        this.broadcastToAuthorizedBooth({
+          type: "quota_update",
+          billedSeconds: quota.billedSeconds,
+          secondsRemaining: quota.secondsRemaining,
+          secondsUsedTotal: quota.secondsUsedTotal,
+          isUnlimited: quota.isUnlimited
+        });
+
         const detectedSourceLang = (response && response.transcription_info && response.transcription_info.language)
           ? normalizeLanguage(response.transcription_info.language)
           : (activeSourceLang === "auto" ? "en" : activeSourceLang);
@@ -1283,15 +891,20 @@ export class CaptionDurableObject {
                 type: "auto_worship",
                 isMuted: true,
                 reason: "singing_detected",
-                text: "🎵 Congregational singing detected — subtitles auto-muted"
+                text: "🎵 Singing detected — subtitles auto-muted"
               });
               this.broadcast({ type: "clear", reason: "auto_worship_detected" });
             }
-            return new Response(JSON.stringify({ ok: true, text: "", auto_muted: true }), {
-              headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-            });
+            return jsonResponse({
+              ok: true,
+              text: "",
+              auto_muted: true,
+              billedSeconds: quota.billedSeconds,
+              secondsRemaining: quota.secondsRemaining,
+              secondsUsedTotal: quota.secondsUsedTotal,
+              isUnlimited: quota.isUnlimited
+            }, 200);
           } else if (this.autoWorshipMuted) {
-            // Check if clean preaching speech has resumed (at least 3 words, not music)
             const wordCount = rawText.split(/\s+/).filter(Boolean).length;
             if (wordCount >= 3 && !isHallucinationOrProfane(rawText)) {
               this.singingStreak = 0;
@@ -1302,13 +915,17 @@ export class CaptionDurableObject {
                 reason: "speech_resumed"
               });
             } else {
-              // Still in singing recovery window; drop chunk
-              return new Response(JSON.stringify({ ok: true, text: "", auto_muted: true }), {
-                headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-              });
+              return jsonResponse({
+                ok: true,
+                text: "",
+                auto_muted: true,
+                billedSeconds: quota.billedSeconds,
+                secondsRemaining: quota.secondsRemaining,
+                secondsUsedTotal: quota.secondsUsedTotal,
+                isUnlimited: quota.isUnlimited
+              }, 200);
             }
           }
-
 
           if (!isHallucinationOrProfane(rawText)) {
             let captionText = formatCaption(rawText, activePreset);
@@ -1316,7 +933,6 @@ export class CaptionDurableObject {
               this.lastTranscription = captionText;
               this.lastTranscriptionTime = Date.now();
 
-              // 5. Translate (if target differs from spoken source) and broadcast to active WebSocket listeners
               const reqLangParam = url.searchParams.get("lang") || request.headers.get("X-Target-Language");
               const primaryLang = reqLangParam ? normalizeLanguage(reqLangParam) : (this.targetLanguage || "es");
               const tTrans0 = Date.now();
@@ -1324,57 +940,23 @@ export class CaptionDurableObject {
               const translateMs = Date.now() - tTrans0;
               const primaryText = translations[primaryLang] || captionText;
 
-              // 6. Record to D1 if sermon archive recording is active
-              if (this.isRecordingArchive && this.currentSermonId) {
-                const elapsedMs = Math.max(0, this.lastTranscriptionTime - this.sermonMetadata.startTime);
-                this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText });
-                if (this.env.DB) {
-                  this.env.DB.prepare("INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text) VALUES (?, ?, ?, ?)")
-                    .bind(this.tenantId, this.currentSermonId, elapsedMs, captionText).run().catch(console.error);
-                }
-
-                // 7. Scripture Reference Detection & Chapter Anchor Slicing
+              if (activePreset === "church") {
                 let match;
-                const detectRegex = new RegExp(DETECT_SCRIPTURE_PATTERN.source, 'gi');
+                const detectRegex = new RegExp(DETECT_SCRIPTURE_PATTERN.source, "gi");
                 while ((match = detectRegex.exec(captionText)) !== null) {
                   const fullRef = match[0];
-                  const book = match[1];
-                  const chapterNum = parseInt(match[2], 10);
-                  const verseNum = parseInt(match[3], 10);
-
-                  // Add to recent scripture focus for prompt biasing
                   if (!this.recentScriptures) this.recentScriptures = [];
                   this.recentScriptures.push({ ref: fullRef, timestamp: Date.now() });
-
-                  if (!this.scripturesDetected.has(fullRef)) {
-                    this.scripturesDetected.set(fullRef, elapsedMs);
-                    if (this.env.DB) {
-                      this.env.DB.prepare("INSERT INTO sermon_scriptures (tenant_id, sermon_id, reference, book, chapter, verse, detected_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                        .bind(this.tenantId, this.currentSermonId, fullRef, book, chapterNum, verseNum, elapsedMs).run().catch(console.error);
-                    }
-                    this.broadcast({
-                      type: "scripture_detected",
-                      tenantId: this.tenantId,
-                      sermonId: this.currentSermonId,
-                      reference: fullRef,
-                      timestamp_ms: elapsedMs
-                    });
-
-                    // Scripture Chapter Slicing: Trigger new chapter anchor if at least 2 mins (120,000ms) since last chapter started
-                    if ((elapsedMs - this.currentChapterStartTimeMs) >= 120000) {
-                      this.sliceChapter(elapsedMs, `Scripture: ${fullRef}`, fullRef);
-                    }
-                  }
-                }
-
-                // 8. Temporal Chapter Slicing (5-minute intervals = 300,000ms)
-                if ((elapsedMs - this.currentChapterStartTimeMs) >= 300000) {
-                  const minutesMark = Math.floor(elapsedMs / 60000);
-                  this.sliceChapter(elapsedMs, `Message - Part ${this.currentChapterIndex + 1} (${minutesMark}m mark)`, null);
+                  this.broadcast({
+                    type: "scripture_detected",
+                    tenantId: this.tenantId,
+                    reference: fullRef,
+                    timestamp_ms: Date.now()
+                  });
                 }
               }
 
-              return new Response(JSON.stringify({
+              return jsonResponse({
                 ok: true,
                 text: primaryText,
                 sourceText: captionText,
@@ -1382,41 +964,32 @@ export class CaptionDurableObject {
                 language: primaryLang,
                 whisperModel,
                 whisperMs,
-                translateMs
-              }), {
-                headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-              });
+                translateMs,
+                billedSeconds: quota.billedSeconds,
+                secondsRemaining: quota.secondsRemaining,
+                secondsUsedTotal: quota.secondsUsedTotal,
+                isUnlimited: quota.isUnlimited
+              }, 200);
             }
           }
         }
 
-        return new Response(JSON.stringify({ ok: true, text: "", whisperModel, whisperMs }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
+        return jsonResponse({
+          ok: true,
+          text: "",
+          whisperModel,
+          whisperMs,
+          billedSeconds: quota.billedSeconds,
+          secondsRemaining: quota.secondsRemaining,
+          secondsUsedTotal: quota.secondsUsedTotal,
+          isUnlimited: quota.isUnlimited
+        }, 200);
       } catch (err) {
-        return new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
+        return jsonResponse({ ok: false, error: err.message }, 500);
       }
     }
 
-    if (url.pathname === "/internal/notify-archive-completed" && request.method === "POST") {
-      try {
-        const payload = await request.json();
-        this.broadcast({
-          type: "archive_completed",
-          ...payload
-        });
-        return new Response(JSON.stringify({ ok: true }), {
-          headers: { "Content-Type": "application/json" }
-        });
-      } catch (err) {
-        return new Response(JSON.stringify({ ok: false, error: err.message }), { status: 500 });
-      }
-    }
-
-    return new Response("Spoken Light Edge DO", { status: 200 });
+    return jsonResponse({ ok: false, error: "Not found" }, 404);
   }
 
   broadcast(payload) {
@@ -1427,6 +1000,17 @@ export class CaptionDurableObject {
     }
   }
 
+  broadcastToAuthorizedBooth(payload) {
+    const str = typeof payload === "string" ? payload : JSON.stringify(payload);
+    const sockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
+    for (const socket of sockets) {
+      const meta = this.getSocketMeta(socket);
+      if (meta && meta.authorized && meta.role === "booth") {
+        try { socket.send(str); } catch (e) {}
+      }
+    }
+  }
+
   getSocketMeta(socket) {
     try {
       if (typeof socket.deserializeAttachment === "function") {
@@ -1434,7 +1018,7 @@ export class CaptionDurableObject {
         if (meta) return meta;
       }
     } catch (_) {}
-    return { lang: null, role: "overlay" };
+    return { lang: null, role: "overlay", authorized: false };
   }
 
   getSocketLanguage(socket) {
@@ -1500,223 +1084,147 @@ export class CaptionDurableObject {
     return translations;
   }
 
+  persistRoomSettingsToD1() {
+    if (!this.env || !this.env.DB || !this.tenantId) return;
+    this.env.DB.prepare(`
+      UPDATE rooms
+      SET default_source_lang = ?,
+          default_target_lang = ?,
+          context_preset = ?,
+          custom_context = ?,
+          overlay_style = ?,
+          overlay_scale = ?,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE slug = ?
+    `).bind(
+      this.sourceLanguage || "en",
+      this.targetLanguage || "es",
+      this.contextPreset || "general",
+      this.customContext || "",
+      this.overlayStyle || "broadcast",
+      typeof this.overlayScale === "number" ? this.overlayScale : 1.0,
+      this.tenantId
+    ).run().catch(() => {});
+  }
+
   async webSocketMessage(ws, message) {
-    if (typeof message === "string") {
-      if (message === "ping") {
-        ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
-        return;
-      }
-
-      try {
-        const cmd = JSON.parse(message);
-        if (cmd.type === "set_mode") {
-          this.currentMode = cmd.mode === "worship" ? "worship" : "sermon";
-          this.autoWorshipMuted = false;
-          this.singingStreak = 0;
-          if (this.currentMode === "worship") {
-            this.audioChunks = [];
-            this.lastTranscription = "";
-            this.broadcast({ type: "clear", reason: "worship_mode" });
-          }
-          this.persistRoomConfig();
-          this.broadcast({ type: "mode_change", mode: this.currentMode });
-          return;
-        }
-
-        if (cmd.type === "test_caption") {
-          const srcLang = cmd.sourceLanguage ? normalizeLanguage(cmd.sourceLanguage) : (this.sourceLanguage === "auto" ? "en" : (this.sourceLanguage || "en"));
-          const defaultSample = srcLang === "es"
-            ? "Hola a todos, esta es una prueba de traducción en vivo con Spoken Light."
-            : "Hello everyone, live speech translation is now running on Spoken Light.";
-          const testText = cmd.text || defaultSample;
-          await this.broadcastTranslatedCaption(testText, Date.now(), this.targetLanguage, srcLang);
-          return;
-        }
-
-        if (cmd.type === "set_source_language") {
-          const raw = (cmd.language || "en").trim().toLowerCase();
-          this.sourceLanguage = raw === "auto" ? "auto" : normalizeLanguage(raw);
-          this.persistRoomConfig();
-          this.broadcast({
-            type: "source_language_change",
-            language: this.sourceLanguage
-          });
-          return;
-        }
-
-        if (cmd.type === "set_language") {
-          const nextLang = normalizeLanguage(cmd.language);
-          this.targetLanguage = nextLang;
-          this.persistRoomConfig();
-          const langMeta = SUPPORTED_LANGUAGES[nextLang] || SUPPORTED_LANGUAGES.es;
-          this.broadcast({
-            type: "language_change",
-            language: nextLang,
-            name: langMeta.name,
-            native: langMeta.native
-          });
-          this.broadcastViewerStats();
-          return;
-        }
-
-        if (cmd.type === "set_context_preset") {
-          this.contextPreset = normalizeContextPreset(cmd.preset);
-          if (typeof cmd.customContext === "string") {
-            this.customContext = cmd.customContext.trim().slice(0, 300);
-          }
-          this.persistRoomConfig();
-          this.broadcast({
-            type: "context_preset_change",
-            preset: this.contextPreset,
-            customContext: this.customContext
-          });
-          return;
-        }
-
-        if (cmd.type === "set_socket_language") {
-          const sockLang = cmd.language ? normalizeLanguage(cmd.language) : null;
-          const prevMeta = this.getSocketMeta(ws);
-          try {
-            if (typeof ws.serializeAttachment === "function") {
-              ws.serializeAttachment({ lang: sockLang, role: prevMeta.role || "viewer" });
-            }
-          } catch (_) {}
-          this.broadcastViewerStats();
-          return;
-        }
-
-        if (cmd.type === "clear") {
-          this.lastTranscription = "";
-          this.broadcast({ type: "clear", reason: "manual" });
-          return;
-        }
-
-        if (cmd.type === "set_overlay_style") {
-          if (cmd.style) this.overlayStyle = cmd.style;
-          if (typeof cmd.scale === "number") this.overlayScale = cmd.scale;
-          this.persistRoomConfig();
-          this.broadcast({
-            type: "overlay_style",
-            style: this.overlayStyle,
-            scale: this.overlayScale
-          });
-          return;
-        }
-
-        if (cmd.type === "start_archive") {
-          const token = cmd.token || "";
-          const username = (cmd.username || "").trim();
-          const password = (cmd.password || "").trim();
-
-          const isTokenValid = token && token.startsWith("booth_");
-          const isDirectValid = (username === "booth" && (password === "calvary" || password === "church123"));
-
-          if (!isTokenValid && !isDirectValid) {
-            ws.send(JSON.stringify({ type: "archive_error", error: "Sound booth login required. Please enter username and password." }));
-            return;
-          }
-          if (!this.tablesEnsured) {
-            await ensureTables(this.env.DB);
-            this.tablesEnsured = true;
-          }
-          const sermonId = "sermon_" + Date.now();
-          const now = new Date();
-          const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-          const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-          let title = (cmd.title && cmd.title.trim()) || "Sunday Morning Service";
-          if (!title.includes(String(now.getFullYear()))) {
-            title = `${title} - ${dateStr} (${timeStr})`;
-          }
-          const speaker = (cmd.speaker && cmd.speaker.trim()) || "Pastor J";
-          const nowIso = new Date().toISOString().slice(0, 10);
-
-          // Deduplicate if already started via HTTP start within 10 seconds
-          if (this.isRecordingArchive && this.currentSermonId && (Date.now() - (this.sermonMetadata.startTime || 0)) < 10000) {
-            return;
-          }
-
-          this.isRecordingArchive = true;
-          this.currentSermonId = sermonId;
-          this.sermonMetadata = { title, speaker, startTime: Date.now() };
-          this.sermonCaptions = [];
-          this.scripturesDetected.clear();
-          this.sermonChapters = [{
-            chapter_index: 1,
-            title: "Opening & Scripture Reading",
-            start_time_ms: 0,
-            end_time_ms: null,
-            scripture_anchor: null
-          }];
-          this.currentChapterIndex = 1;
-          this.currentChapterStartTimeMs = 0;
-          this.currentChapterTitle = "Opening & Scripture Reading";
-          this.currentChapterAnchor = null;
-
-          try {
-            await this.env.DB.prepare("INSERT INTO sermons (id, tenant_id, title, speaker, service_date, status) VALUES (?, ?, ?, ?, ?, 'recording')")
-              .bind(sermonId, this.tenantId, title, speaker, nowIso).run();
-            await this.env.DB.prepare("INSERT INTO sermon_chapters (tenant_id, sermon_id, chapter_index, title, start_time_ms) VALUES (?, ?, ?, ?, 0)")
-              .bind(this.tenantId, sermonId, 1, "Opening & Scripture Reading").run();
-          } catch (e) {
-            console.error("Failed to insert sermon record or chapter:", e);
-          }
-
-          this.broadcast({
-            type: "archive_status",
-            isRecording: true,
-            sermonId,
-            title,
-            speaker,
-            currentChapter: "Opening & Scripture Reading",
-            chaptersCount: 1
-          });
-          return;
-        }
-
-        if (cmd.type === "stop_archive") {
-          const token = cmd.token || "";
-          const username = (cmd.username || "").trim();
-          const password = (cmd.password || "").trim();
-
-          const isTokenValid = token && token.startsWith("booth_");
-          const isDirectValid = (username === "booth" && (password === "calvary" || password === "church123"));
-
-          if (!isTokenValid && !isDirectValid) {
-            ws.send(JSON.stringify({ type: "archive_error", error: "Sound booth login required." }));
-            return;
-          }
-          if (!this.isRecordingArchive || !this.currentSermonId) {
-            ws.send(JSON.stringify({ type: "archive_error", error: "No active sermon recording in progress." }));
-            return;
-          }
-
-          const sermonId = this.currentSermonId;
-          const metadata = { ...this.sermonMetadata };
-          const scriptures = Array.from(this.scripturesDetected.keys());
-          const durationSec = Math.max(1, Math.round((Date.now() - (metadata.startTime || Date.now())) / 1000));
-          const chapters = [...this.sermonChapters];
-
-          await this.enqueueSermonArchive(sermonId, metadata, durationSec, scriptures, chapters);
-          return;
-        }
-
-        if (cmd.type === "get_archive_status") {
-          ws.send(JSON.stringify({
-            type: "archive_status",
-            isRecording: this.isRecordingArchive,
-            sermonId: this.currentSermonId,
-            metadata: this.sermonMetadata,
-            scripturesCount: this.scripturesDetected.size,
-            captionCount: this.sermonCaptions.length,
-            chaptersCount: this.sermonChapters.length,
-            currentChapter: this.currentChapterTitle
-          }));
-          return;
-        }
-      } catch (e) {}
+    if (typeof message !== "string") return;
+    if (message === "ping") {
+      ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
       return;
     }
 
+    try {
+      const cmd = JSON.parse(message);
+      const prevMeta = this.getSocketMeta(ws);
+
+      // Viewers & overlays may only change their own display language
+      if (cmd.type === "set_socket_language") {
+        const sockLang = cmd.language ? normalizeLanguage(cmd.language) : null;
+        try {
+          if (typeof ws.serializeAttachment === "function") {
+            ws.serializeAttachment({
+              lang: sockLang,
+              role: prevMeta.role || "viewer",
+              authorized: Boolean(prevMeta.authorized)
+            });
+          }
+        } catch (_) {}
+        this.broadcastViewerStats();
+        return;
+      }
+
+      // All room control commands strictly require an authorized host socket
+      if (!prevMeta || prevMeta.authorized !== true) {
+        return;
+      }
+
+      if (cmd.type === "set_mode") {
+        this.currentMode = cmd.mode === "worship" ? "worship" : "sermon";
+        this.autoWorshipMuted = false;
+        this.singingStreak = 0;
+        if (this.currentMode === "worship") {
+          this.audioChunks = [];
+          this.lastTranscription = "";
+          this.broadcast({ type: "clear", reason: "worship_mode" });
+        }
+        this.persistRoomConfig();
+        this.broadcast({ type: "mode_change", mode: this.currentMode });
+        return;
+      }
+
+      if (cmd.type === "test_caption") {
+        const srcLang = cmd.sourceLanguage ? normalizeLanguage(cmd.sourceLanguage) : (this.sourceLanguage === "auto" ? "en" : (this.sourceLanguage || "en"));
+        const defaultSample = srcLang === "es"
+          ? "Hola a todos, esta es una prueba de traducción en vivo con Spoken Light."
+          : "Hello everyone, live speech translation is now running on Spoken Light.";
+        const testText = cmd.text || defaultSample;
+        await this.broadcastTranslatedCaption(testText, Date.now(), this.targetLanguage, srcLang);
+        return;
+      }
+
+      if (cmd.type === "set_source_language") {
+        const raw = (cmd.language || "en").trim().toLowerCase();
+        this.sourceLanguage = raw === "auto" ? "auto" : normalizeLanguage(raw);
+        this.persistRoomConfig();
+        this.persistRoomSettingsToD1();
+        this.broadcast({
+          type: "source_language_change",
+          language: this.sourceLanguage
+        });
+        return;
+      }
+
+      if (cmd.type === "set_language") {
+        const nextLang = normalizeLanguage(cmd.language);
+        this.targetLanguage = nextLang;
+        this.persistRoomConfig();
+        this.persistRoomSettingsToD1();
+        const langMeta = SUPPORTED_LANGUAGES[nextLang] || SUPPORTED_LANGUAGES.es;
+        this.broadcast({
+          type: "language_change",
+          language: nextLang,
+          name: langMeta.name,
+          native: langMeta.native
+        });
+        this.broadcastViewerStats();
+        return;
+      }
+
+      if (cmd.type === "set_context_preset") {
+        this.contextPreset = normalizeContextPreset(cmd.preset);
+        if (typeof cmd.customContext === "string") {
+          this.customContext = cmd.customContext.trim().slice(0, 300);
+        }
+        this.persistRoomConfig();
+        this.persistRoomSettingsToD1();
+        this.broadcast({
+          type: "context_preset_change",
+          preset: this.contextPreset,
+          customContext: this.customContext
+        });
+        return;
+      }
+
+      if (cmd.type === "clear") {
+        this.lastTranscription = "";
+        this.broadcast({ type: "clear", reason: "manual" });
+        return;
+      }
+
+      if (cmd.type === "set_overlay_style") {
+        if (cmd.style) this.overlayStyle = cmd.style;
+        if (typeof cmd.scale === "number") this.overlayScale = cmd.scale;
+        this.persistRoomConfig();
+        this.persistRoomSettingsToD1();
+        this.broadcast({
+          type: "overlay_style",
+          style: this.overlayStyle,
+          scale: this.overlayScale
+        });
+        return;
+      }
+    } catch (e) {}
   }
 
   sliceChapter(elapsedMs, title, scriptureAnchor = null) {
@@ -1867,7 +1375,8 @@ function sanitizeResponseHeaders(response) {
   const newHeaders = new Headers(response.headers);
   newHeaders.delete("Content-Security-Policy-Report-Only");
   newHeaders.set("Content-Security-Policy", CSP_POLICY);
-  newHeaders.set("Access-Control-Allow-Origin", "*");
+  newHeaders.set("X-Content-Type-Options", "nosniff");
+  newHeaders.set("Referrer-Policy", "strict-origin-when-cross-origin");
   newHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   newHeaders.set("Pragma", "no-cache");
   newHeaders.set("Expires", "0");
@@ -2192,176 +1701,160 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       });
     }
 
-    // Direct API: Live Caption Translation Diagnostic / Preview
+    // Auth, Admin, and Public Room Metadata Routes (Cloudflare-native D1)
+    if (
+      url.pathname.startsWith("/api/auth/") ||
+      url.pathname.startsWith("/api/admin/") ||
+      url.pathname.startsWith("/api/rooms/")
+    ) {
+      const authRes = await handleAuthAndAdminRoutes(request, env, url);
+      if (authRes) return sanitizeResponseHeaders(authRes);
+      return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Not found" }, 404));
+    }
+
+    // Authenticated Live Translation Diagnostic / Preview
     if (url.pathname === "/api/translate" && request.method === "POST") {
+      const session = await getSessionContext(request, env);
+      if (!session) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Authentication required." }, 401));
+      }
       try {
         const body = await request.json();
         const text = (body.text || "").trim();
         const lang = normalizeLanguage(body.language || body.lang || "es");
         const srcLang = normalizeLanguage(body.sourceLanguage || body.source_lang || "en");
         if (!text) {
-          return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: "text required" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" }
-          }));
+          return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "text required" }, 400));
         }
         const t0 = Date.now();
         const translated = await translateCaption(env, text, lang, srcLang);
-        return sanitizeResponseHeaders(new Response(JSON.stringify({
+        return sanitizeResponseHeaders(jsonResponse({
           ok: true,
           sourceText: text,
           sourceLanguage: srcLang,
           text: translated,
           language: lang,
           latencyMs: Date.now() - t0
-        }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        }));
+        }, 200));
       } catch (err) {
-        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        }));
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: err.message }, 500));
       }
     }
 
-    // Direct API: Church Sound Booth Authentication
-    if (url.pathname === "/api/auth/church" && request.method === "POST") {
-      try {
-        const body = await request.json();
-        const code = (body.church_code || body.code || "").trim().toLowerCase();
-        const pass = (body.passphrase || body.password || "").trim();
-
-        if (!code || !pass) {
-          return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: "Church code and passphrase required" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" }
-          }));
-        }
-
-        let matched = null;
-        const isCalvaryCode = (code === "cbc_wr" || code === "calvary" || code === "cbc");
-        const isCalvaryPass = (pass === "469airportave" || pass === "469" || pass === "4690");
-        if (isCalvaryCode && isCalvaryPass) {
-          matched = { id: "calvary", name: "Calvary Baptist Church" };
-        } else if (env.DB) {
-          const row = await env.DB.prepare("SELECT id, name, passphrase FROM tenants WHERE (LOWER(id) = ? OR LOWER(subdomain) = ?) LIMIT 1")
-            .bind(code, code).first();
-          if (row && row.passphrase && (row.passphrase === pass || isCalvaryPass)) {
-            matched = { id: row.id, name: row.name };
-          }
-        }
-
-        if (matched) {
-          return sanitizeResponseHeaders(new Response(JSON.stringify({
-            ok: true,
-            tenant_id: matched.id,
-            name: matched.name,
-            token: "auth_" + matched.id + "_" + Date.now()
-          }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" }
-          }));
-        } else {
-          return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: "Invalid church code or passphrase" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json" }
-          }));
-        }
-      } catch (err) {
-        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        }));
+    // Hard-gated Audio Transcription & Metering Endpoint
+    if (url.pathname === "/api/transcribe" && request.method === "POST") {
+      const session = await getSessionContext(request, env);
+      if (!session) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Authentication required." }, 401));
       }
-    }
-
-    // Direct API: Demo User Intake Signup
-    if (url.pathname === "/api/demo/signup" && request.method === "POST") {
-      try {
-        const body = await request.json();
-        const churchName = (body.church_name || "").trim();
-        const contactName = (body.contact_name || "").trim();
-        const email = (body.email || "").trim();
-        const phone = (body.phone || "").trim();
-        const notes = (body.notes || "").trim();
-
-        if (!churchName || !email) {
-          return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: "Church name and email are required" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" }
-          }));
-        }
-
-        if (env.DB) {
-          await env.DB.prepare(`
-            INSERT INTO demo_signups (church_name, contact_name, email, phone, notes)
-            VALUES (?, ?, ?, ?, ?)
-          `).bind(churchName, contactName, email, phone, notes).run();
-        }
-
-        return sanitizeResponseHeaders(new Response(JSON.stringify({
-          ok: true,
-          room: "demo",
-          message: "Demo access granted"
-        }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        }));
-      } catch (err) {
-        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        }));
+      const rawRoom = url.searchParams.get("room") || url.searchParams.get("tenant") || "";
+      const roomSlug = normalizeRoomSlug(rawRoom);
+      if (!roomSlug) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Room code is required." }, 400));
       }
-    }
-
-    // Direct API: View Demo Leads
-    if (url.pathname === "/api/demo/leads") {
-      try {
-        let leads = [];
-        if (env.DB) {
-          const res = await env.DB.prepare("SELECT * FROM demo_signups ORDER BY created_at DESC").all();
-          leads = res.results || [];
-        }
-        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: true, leads }, null, 2), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        }));
-      } catch (err) {
-        return sanitizeResponseHeaders(new Response(JSON.stringify({ ok: false, error: err.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" }
-        }));
+      const room = await getRoomBySlug(env.DB, roomSlug);
+      if (!room || !canOperateRoom(session, room)) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "You do not own this room." }, 403));
       }
-    }
+      if (!hasAvailableQuota(session.account)) {
+        return sanitizeResponseHeaders(jsonResponse({
+          ok: false,
+          code: "QUOTA_EXHAUSTED",
+          error: "Minute balance exhausted. Add minutes to continue translating.",
+          secondsRemaining: 0
+        }, 402));
+      }
 
-    // Dynamic Multi-Tenant Subdomain & Room Resolution
-    // Default room is "demo" (sandbox) so public visitors cannot touch live church broadcasts
-    let tenantId = "demo";
-    const host = url.hostname.toLowerCase();
-    const subMatch = host.match(/^([a-z0-9\-]+)\.(spokenlight\.app|dondlingergc\.com)$/);
-    if (subMatch && subMatch[1] && subMatch[1] !== "spokenlight" && subMatch[1] !== "www") {
-      tenantId = subMatch[1];
-    } else if (url.searchParams.get("room")) {
-      tenantId = url.searchParams.get("room").toLowerCase();
-    } else if (url.searchParams.get("tenant")) {
-      tenantId = url.searchParams.get("tenant").toLowerCase();
-    } else if (request.headers.get("X-Tenant-ID")) {
-      tenantId = request.headers.get("X-Tenant-ID").toLowerCase();
-    }
-
-    if (request.headers.get("Upgrade") === "websocket" || url.pathname.startsWith("/api/")) {
-      // Isolate into independent Durable Object rooms (e.g. tenant_demo vs tenant_calvary)
-      const doRoomName = `tenant_${tenantId}`;
+      const doRoomName = `room_${room.slug}`;
       const id = env.CAPTION_DO.idFromName(doRoomName);
+      const stub = env.CAPTION_DO.get(id);
+      const fwdHeaders = new Headers(request.headers);
+      fwdHeaders.delete("X-Verified-Account-Id");
+      fwdHeaders.delete("X-WS-Authorized");
+      fwdHeaders.set("X-Verified-Account-Id", session.account.id);
+      fwdHeaders.set("X-Tenant-ID", room.slug);
+      const fwdReq = new Request(request.url, {
+        method: "POST",
+        headers: fwdHeaders,
+        body: request.body
+      });
+      const res = await stub.fetch(fwdReq);
+      return sanitizeResponseHeaders(res);
+    }
+
+    // WebSocket Upgrade: Booth sockets require session + room ownership; Viewer/Overlay sockets are read-only
+    if (request.headers.get("Upgrade") === "websocket" && url.pathname === "/api/ws") {
+      const rawRoom = url.searchParams.get("room") || url.searchParams.get("tenant") || "";
+      const roomSlug = normalizeRoomSlug(rawRoom);
+      if (!roomSlug) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Room code is required." }, 400));
+      }
+      const room = await getRoomBySlug(env.DB, roomSlug);
+      if (!room) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Room not found." }, 404));
+      }
+      const role = (url.searchParams.get("role") || "overlay").toLowerCase();
+      let authorized = false;
+      if (role === "booth") {
+        const session = await getSessionContext(request, env);
+        if (!session) {
+          return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Authentication required." }, 401));
+        }
+        if (!canOperateRoom(session, room)) {
+          return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "You do not own this room." }, 403));
+        }
+        authorized = true;
+      }
+
+      const doRoomName = `room_${room.slug}`;
+      const id = env.CAPTION_DO.idFromName(doRoomName);
+      const stub = env.CAPTION_DO.get(id);
+      const fwdHeaders = new Headers(request.headers);
+      fwdHeaders.delete("X-Verified-Account-Id");
+      fwdHeaders.delete("X-WS-Authorized");
+      fwdHeaders.set("X-WS-Authorized", authorized ? "1" : "0");
+      fwdHeaders.set("X-Tenant-ID", room.slug);
+      const fwdReq = new Request(request.url, {
+        method: request.method,
+        headers: fwdHeaders
+      });
+      return await stub.fetch(fwdReq);
+    }
+
+    // Authenticated Room Stats
+    if (url.pathname === "/api/stats" && request.method === "GET") {
+      const session = await getSessionContext(request, env);
+      if (!session) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Authentication required." }, 401));
+      }
+      const roomSlug = normalizeRoomSlug(url.searchParams.get("room") || "");
+      const room = await getRoomBySlug(env.DB, roomSlug);
+      if (!room || !canOperateRoom(session, room)) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Room not found or unauthorized." }, 403));
+      }
+      const id = env.CAPTION_DO.idFromName(`room_${room.slug}`);
       const stub = env.CAPTION_DO.get(id);
       const res = await stub.fetch(request);
       return sanitizeResponseHeaders(res);
     }
 
-    // Role-Based UI Slice URL Routing
+    // All other /api/* paths (including retired legacy endpoints) return 404
+    if (url.pathname.startsWith("/api/")) {
+      return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Not found" }, 404));
+    }
+
+    // Retire legacy Calvary pages cleanly (preserved in Git history)
+    const retiredPaths = new Set([
+      "/sermons", "/sermons.html",
+      "/stats", "/stats.html",
+      "/about", "/about.html",
+      "/booth_mockup", "/booth_mockup.html"
+    ]);
+    if (retiredPaths.has(url.pathname.toLowerCase())) {
+      return sanitizeResponseHeaders(new Response("Not Found", { status: 404 }));
+    }
+
+    // Clean UI Route Mapping
     if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
       return sanitizeResponseHeaders(new Response("Not Found", { status: 404 }));
     }
@@ -2386,8 +1879,8 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
       return sanitizeResponseHeaders(assetRes);
     }
-    if (url.pathname === "/sermons") {
-      assetUrl.pathname = "/sermons.html";
+    if (url.pathname === "/admin") {
+      assetUrl.pathname = "/admin.html";
       const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
       return sanitizeResponseHeaders(assetRes);
     }

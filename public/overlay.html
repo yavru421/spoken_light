@@ -512,10 +512,11 @@
     let ws = null;
     let sentenceStack = [];
     let isWorshipMode = false;
+    let activeContextPreset = 'general';
     let sermonStartTime = 0;
     let sermonTimerInterval = null;
     let currentChapter = "Opening & Scripture Reading";
-    let currentSermonTitle = "Sunday Morning Service";
+    let currentSermonTitle = "Live Session";
 
     // Format stopwatch hh:mm:ss
     function formatTime(ms) {
@@ -717,9 +718,9 @@
       renderStack();
     }
 
-    // Pop-Up Scripture Anchor Card with Linear Auto-Dismiss Indicator
+    // Pop-Up Scripture Anchor Card (only active in church preset)
     function showScriptureBadge(ref) {
-      if (isWorshipMode || !ref) return;
+      if (isWorshipMode || !ref || activeContextPreset !== 'church') return;
       scriptureRefTitle.innerText = ref;
 
       scriptureProgressFill.style.animation = 'none';
@@ -767,16 +768,8 @@
     // Diagnostic Test Harness
     if (isTestParam) {
       testBanner.classList.remove('hidden');
-      updateChapterChip("Sunday Morning Service", "1. Opening & Scripture Reading");
-      startSermonTimer(Date.now() - 482000);
-      pushCaption("Welcome this morning to Calvary Baptist Church.");
-      setTimeout(() => pushCaption("Turn in your Bibles with me today to John chapter 3."), 1200);
-      setTimeout(() => pushCaption("We are examining the eternal love and grace of our Lord."), 2400);
-      setTimeout(() => pushCaption("He gave His only begotten Son that whoever believes shall not perish."), 3600);
-      setTimeout(() => {
-        pushCaption("For God sent not His Son into the world to condemn the world, but that the world through Him might be saved.");
-        showScriptureBadge("John 3:16-17");
-      }, 4800);
+      pushCaption("Welcome everyone, live speech translation is active.");
+      setTimeout(() => pushCaption("This transparent lower-third overlay syncs cleanly with your room."), 1200);
     }
 
     // Initialize Active Style and Scale immediately
@@ -804,7 +797,8 @@
     function connectWebSocket() {
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const roomParam = urlParams.get('room') || urlParams.get('tenant') || 'demo';
+      const roomParam = (urlParams.get('room') || urlParams.get('tenant') || '').trim().toLowerCase();
+      if (!roomParam) return;
       const fixedLangParam = urlParams.get('lang');
       const langQuery = fixedLangParam ? `&lang=${encodeURIComponent(fixedLangParam)}` : '';
       ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(roomParam)}&role=overlay${langQuery}`);
@@ -842,7 +836,10 @@
                 showScriptureBadge(chap.scripture_anchor);
               }
             }
+          } else if (data.type === 'context_preset_change' && data.preset) {
+            activeContextPreset = data.preset;
           } else if (data.type === 'status' || data.type === 'archive_status') {
+            if (data.contextPreset) activeContextPreset = data.contextPreset;
             if (data.mode) handleModeChange(data.mode);
             if (data.overlayStyle) applyStyle(data.overlayStyle);
             if (typeof data.overlayScale === 'number') applyScale(data.overlayScale);

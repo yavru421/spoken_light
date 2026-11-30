@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Spoken Light — Real-Time Live Translation for Broadcasts &amp; Events</title>
-  <meta name="description" content="Zero-hardware live speech translation into Spanish and 8+ languages for OBS streams, church broadcasts, schools, and community events. Built in Central Wisconsin.">
+  <title>Spoken Light — Live Speech Translation for Any Room or Broadcast</title>
+  <meta name="description" content="Zero-hardware live speech translation into Spanish and 8+ languages. Hosts stream from any browser; attendees read live on their phones or OBS overlays.">
   <style>
     :root {
       --bg: #070a12;
@@ -12,7 +12,6 @@
       --card-border: #1e293b;
       --accent: #10b981;
       --blue: #2563eb;
-      --gold: #f59e0b;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
@@ -29,25 +28,27 @@
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 48px;
+      gap: 44px;
     }
     .nav-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 22px 0;
+      padding: 20px 0;
       border-bottom: 1px solid var(--card-border);
       flex-wrap: wrap;
       gap: 14px;
     }
     .brand {
-      font-size: 1.32rem;
+      font-size: 1.3rem;
       font-weight: 800;
       display: flex;
       align-items: center;
       gap: 8px;
+      text-decoration: none;
+      color: #fff;
     }
-    .badge-wi {
+    .badge {
       background: #064e3b;
       color: #6ee7b7;
       font-size: 0.72rem;
@@ -84,14 +85,17 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
+      border: none;
+      cursor: pointer;
     }
+    .btn-primary:hover { filter: brightness(1.08); }
     .hero {
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 18px;
-      padding-top: 18px;
+      padding-top: 12px;
     }
     .hero-tag {
       display: inline-flex;
@@ -106,10 +110,10 @@
       font-weight: 700;
     }
     .hero h1 {
-      font-size: 2.75rem;
+      font-size: 2.65rem;
       font-weight: 900;
-      line-height: 1.18;
-      max-width: 840px;
+      line-height: 1.15;
+      max-width: 820px;
       letter-spacing: -0.02em;
     }
     .hero h1 span {
@@ -118,55 +122,101 @@
       -webkit-text-fill-color: transparent;
     }
     .hero-p {
-      font-size: 1.12rem;
+      font-size: 1.08rem;
       color: var(--muted);
-      max-width: 700px;
+      max-width: 680px;
     }
-    .cta-row {
+    .lang-chips {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      margin-top: 8px;
-      width: 100%;
-    }
-    .btn-hero {
-      background: linear-gradient(135deg, #059669 0%, #047857 100%);
-      color: #ffffff;
-      text-decoration: none;
-      font-size: 1.32rem;
-      font-weight: 900;
-      letter-spacing: 0.02em;
-      padding: 20px 38px;
-      border-radius: 14px;
-      border: 1.5px solid rgba(110, 231, 183, 0.45);
-      box-shadow: 0 12px 32px rgba(16, 185, 129, 0.35);
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      transition: transform 0.15s ease, filter 0.15s ease;
-    }
-    .btn-hero:hover { filter: brightness(1.1); transform: translateY(-1px); }
-    .secondary-links {
-      display: flex;
-      gap: 12px;
+      gap: 8px;
       flex-wrap: wrap;
       justify-content: center;
     }
-    .btn-secondary {
+    .lang-chip {
       background: #0f172a;
-      border: 1px solid var(--card-border);
-      color: #cbd5e1;
-      text-decoration: none;
-      font-size: 0.92rem;
+      border: 1px solid #1e293b;
+      color: #e2e8f0;
+      font-size: 0.82rem;
       font-weight: 700;
-      padding: 11px 18px;
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+    .entry-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 20px;
+      width: 100%;
+    }
+    .entry-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+    }
+    .entry-card.host {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, #0f172a 55%);
+    }
+    .entry-eyebrow {
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #6ee7b7;
+    }
+    .entry-card h2 {
+      font-size: 1.35rem;
+      font-weight: 800;
+    }
+    .entry-card p {
+      font-size: 0.93rem;
+      color: var(--muted);
+    }
+    .join-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .join-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    input, select {
+      background: #060a13;
+      border: 1px solid #334155;
+      border-radius: 9px;
+      color: #fff;
+      padding: 11px 13px;
+      font-size: 0.95rem;
+      flex: 1;
+      min-width: 130px;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    .btn-block {
+      width: 100%;
+      justify-content: center;
+      padding: 13px 18px;
+      font-size: 1rem;
+      font-weight: 800;
       border-radius: 10px;
+      text-decoration: none;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
+      cursor: pointer;
+      border: none;
     }
-    .btn-secondary:hover { background: #1e293b; border-color: var(--accent); color: #fff; }
+    .btn-blue {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+    }
+    .btn-blue:hover { filter: brightness(1.08); }
     .features-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -181,25 +231,9 @@
       flex-direction: column;
       gap: 10px;
     }
-    .feature-icon { font-size: 1.85rem; }
-    .feature-card h3 { font-size: 1.12rem; font-weight: 800; color: #fff; }
+    .feature-icon { font-size: 1.75rem; }
+    .feature-card h3 { font-size: 1.08rem; font-weight: 800; color: #fff; }
     .feature-card p { font-size: 0.9rem; color: var(--muted); }
-    .lang-chips {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-      margin-top: 6px;
-    }
-    .lang-chip {
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      color: #e2e8f0;
-      font-size: 0.82rem;
-      font-weight: 700;
-      padding: 5px 12px;
-      border-radius: 999px;
-    }
     .footer-bar {
       display: flex;
       justify-content: space-between;
@@ -216,27 +250,26 @@
 <body>
   <div class="wrapper">
     <header class="nav-bar">
-      <div class="brand">
-        🌐 Spoken Light <span class="badge-wi">Live Edge Translation</span>
-      </div>
+      <a href="/" class="brand">
+        🌐 Spoken Light <span class="badge">Live Speech Translator</span>
+      </a>
       <nav class="nav-links">
-        <a href="/overlay?room=calvary" class="btn-nav" target="_blank">📺 OBS Overlay</a>
-        <a href="/live?room=calvary&lang=es" class="btn-nav" target="_blank">📖 Live Reader</a>
-        <a href="/booth?room=calvary" class="btn-primary">🎙️ Launch Console &rarr;</a>
+        <a href="/live" class="btn-nav">Join a Room</a>
+        <a href="/admin" class="btn-nav">Admin</a>
+        <a href="/booth" class="btn-primary">Sign In / Host Console &rarr;</a>
       </nav>
     </header>
 
     <section class="hero">
-      <div class="hero-tag">
-        ⚡ Zero-Hardware Live Speech Translation • Cloudflare Edge AI
-      </div>
-      <h1>Real-Time <span>Translated Subtitles</span> for Any Live Broadcast.</h1>
+      <div class="hero-tag">⚡ Zero-Hardware Live Translation • Cloudflare Edge</div>
+      <h1>Real-Time <span>Live Speech Translation</span> for Any Room or Broadcast.</h1>
       <p class="hero-p">
-        Feed audio from your soundboard or computer mic and push instant Spanish or multi-language subtitles directly into OBS Studio or a standalone live reader—running in parallel with sub-second latency.
+        Stream audio from a mic or soundboard in your browser and deliver instant translations to every attendee's phone—or drop an optional transparent subtitle layer straight into OBS.
       </p>
 
       <div class="lang-chips">
         <span class="lang-chip">🇪🇸 Español</span>
+        <span class="lang-chip">🇺🇸 English</span>
         <span class="lang-chip">🇫🇷 Français</span>
         <span class="lang-chip">🇩🇪 Deutsch</span>
         <span class="lang-chip">🇧🇷 Português</span>
@@ -245,40 +278,72 @@
         <span class="lang-chip">🇻🇳 Tiếng Việt</span>
       </div>
 
-      <div class="cta-row">
-        <a href="/booth?room=calvary" class="btn-hero">
-          🎙️ OPEN LIVE TRANSLATOR CONSOLE &rarr;
-        </a>
-        <div class="secondary-links">
-          <a href="/overlay?room=calvary" class="btn-secondary" target="_blank">📺 OBS Transparent Overlay</a>
-          <a href="/overlay?room=calvary&lang=es" class="btn-secondary" target="_blank">🇪🇸 Spanish-Locked OBS Overlay</a>
-          <a href="/live?room=calvary&lang=es" class="btn-secondary" target="_blank">🌐 Standalone Live Reader</a>
+      <div class="entry-grid">
+        <div class="entry-card host">
+          <div class="entry-eyebrow">For Organizers &amp; Hosts</div>
+          <h2>Host a Live Translation Room</h2>
+          <p>Sign in with your host account to open your private room console, share a viewer QR code, switch spoken/target languages live, and track remaining minutes.</p>
+          <a href="/booth" class="btn-primary btn-block" style="margin-top:auto;">
+            🎙️ Sign In / Start Translating &rarr;
+          </a>
+        </div>
+
+        <div class="entry-card">
+          <div class="entry-eyebrow" style="color:#93c5fd;">For Attendees &amp; Listeners (Free)</div>
+          <h2>Join a Live Room</h2>
+          <p>No account required. Enter the room code from your host or scan their QR code to read live translations in your preferred language.</p>
+          <form id="joinForm" class="join-form">
+            <div class="join-row">
+              <input id="roomInput" type="text" placeholder="Room code (e.g. grace)" autocomplete="off" required>
+              <select id="langInput" aria-label="Language" style="max-width:165px;">
+                <option value="es">🇪🇸 Español</option>
+                <option value="en">🇺🇸 English</option>
+                <option value="fr">🇫🇷 Français</option>
+                <option value="de">🇩🇪 Deutsch</option>
+                <option value="pt">🇧🇷 Português</option>
+                <option value="zh">🇨🇳 中文</option>
+                <option value="ko">🇰🇷 한국어</option>
+                <option value="vi">🇻🇳 Tiếng Việt</option>
+              </select>
+            </div>
+            <button type="submit" class="btn-block btn-blue">📖 Open Live Reader &rarr;</button>
+          </form>
         </div>
       </div>
     </section>
 
     <section class="features-grid">
       <div class="feature-card">
+        <div class="feature-icon">📱</div>
+        <h3>Zero-Login Audience Reader</h3>
+        <p>Every attendee opens one link or scans a QR code on their phone and picks their own language. One speech pass fans out to every listener simultaneously.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔄</div>
+        <h3>Bidirectional &amp; Sub-Second</h3>
+        <p>Translate English to Spanish, Spanish to English, or auto-detect spoken language with 3-second chunking, fast VAD filtering, and instant context presets.</p>
+      </div>
+      <div class="feature-card">
         <div class="feature-icon">📺</div>
-        <h3>Direct OBS Broadcast Overlays</h3>
-        <p>Drop a transparent browser source straight into OBS. Switch languages live from the booth, or run separate language-locked OBS sources simultaneously off the same audio feed.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">🌐</div>
-        <h3>Spanish &amp; 8+ Languages</h3>
-        <p>One Whisper pass transcribes spoken English, then fans out parallel translations only for active languages—delivering crisp, low-latency subtitles via Cloudflare Edge neural MT.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">🧠</div>
-        <h3>Swappable Event Presets</h3>
-        <p>Switch speech recognition context between General Live Events, Church Services, or School/Community meetings with custom vocabulary terms—no hardcoded names or bloat.</p>
+        <h3>Optional OBS Broadcast Overlay</h3>
+        <p>Streaming to YouTube or Facebook? Open the optional Broadcast drawer inside your host console for a transparent, live-styled OBS Browser Source.</p>
       </div>
     </section>
 
     <footer class="footer-bar">
-      <div>Built in Central Wisconsin by <strong>John Dondlinger</strong> • Zero Corporate Middlemen</div>
+      <div>Built in Central Wisconsin by <strong>John Dondlinger</strong></div>
       <div><a href="mailto:dondlingergeneralcontracting@gmail.com" style="color:#6ee7b7; text-decoration:none;">dondlingergeneralcontracting@gmail.com</a></div>
     </footer>
   </div>
+
+  <script>
+    document.getElementById('joinForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = (document.getElementById('roomInput').value || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+      const lang = document.getElementById('langInput').value || 'es';
+      if (!raw) return;
+      window.location.href = `/live?room=${encodeURIComponent(raw)}&lang=${encodeURIComponent(lang)}`;
+    });
+  </script>
 </body>
 </html>
