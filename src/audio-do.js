@@ -1854,34 +1854,14 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       return sanitizeResponseHeaders(new Response("Not Found", { status: 404 }));
     }
 
-    // Clean UI Route Mapping
+    // Clean UI Route Mapping (Cloudflare Assets resolves / -> index.html, /booth -> booth.html, etc. without 307 loops)
     if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
       return sanitizeResponseHeaders(new Response("Not Found", { status: 404 }));
     }
-    let assetUrl = new URL(request.url);
-    if (url.pathname === "/") {
-      assetUrl.pathname = "/index.html";
-      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
-      return sanitizeResponseHeaders(assetRes);
-    }
-    if (url.pathname === "/booth") {
-      assetUrl.pathname = "/booth.html";
-      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
-      return sanitizeResponseHeaders(assetRes);
-    }
-    if (url.pathname === "/overlay") {
-      assetUrl.pathname = "/overlay.html";
-      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
-      return sanitizeResponseHeaders(assetRes);
-    }
-    if (url.pathname === "/live" || url.pathname === "/listen") {
-      assetUrl.pathname = "/live.html";
-      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
-      return sanitizeResponseHeaders(assetRes);
-    }
-    if (url.pathname === "/admin") {
-      assetUrl.pathname = "/admin.html";
-      const assetRes = await env.ASSETS.fetch(new Request(assetUrl, request));
+    if (url.pathname === "/listen") {
+      const liveUrl = new URL(request.url);
+      liveUrl.pathname = "/live";
+      const assetRes = await env.ASSETS.fetch(new Request(liveUrl, request));
       return sanitizeResponseHeaders(assetRes);
     }
 
