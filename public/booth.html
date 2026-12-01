@@ -3,346 +3,348 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Spoken Light — Host Translator Console</title>
+  <title>Spoken Light — Live Audio Translator Console</title>
   <style>
     :root {
-      --bg: #09090b;
-      --surface: #111114;
-      --input: #09090b;
-      --border: #27272a;
-      --border-strong: #3f3f46;
+      --bg: #070b14;
+      --card-bg: #0f172a;
+      --card-border: #1e293b;
+      --accent: #3b82f6;
       --emerald: #10b981;
       --gold: #f59e0b;
-      --danger: #ef4444;
-      --text: #fafafa;
-      --muted: #a1a1aa;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 0 16px 48px 16px;
+      padding: 20px 16px 40px 16px;
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       min-height: 100vh;
-      -webkit-font-smoothing: antialiased;
     }
     .container {
       width: 100%;
-      max-width: 880px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-    }
-    .auth-shell {
-      width: 100%;
-      max-width: 400px;
-      margin: 64px auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 24px;
+      max-width: 900px;
       display: flex;
       flex-direction: column;
       gap: 16px;
     }
-    .auth-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px;
-      background: var(--bg);
-      padding: 4px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-    .auth-tab {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      padding: 8px;
-      border-radius: 6px;
-      font-weight: 600;
-      font-size: 0.86rem;
-      cursor: pointer;
-    }
-    .auth-tab.active { background: #27272a; color: #fff; }
-    .field { display: flex; flex-direction: column; gap: 5px; }
-    .field label { font-size: 0.76rem; font-weight: 600; color: var(--muted); }
-    .field-hint { font-size: 0.74rem; color: #71717a; }
-    .err-banner {
-      display: none;
-      background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.4);
-      color: #fca5a5;
-      padding: 9px 12px;
-      border-radius: 8px;
-      font-size: 0.84rem;
-      font-weight: 500;
-    }
-    .quota-banner {
-      display: none;
-      background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.45);
-      color: #fecaca;
-      padding: 11px 14px;
-      border-radius: 8px;
-      font-size: 0.86rem;
-      font-weight: 600;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .quota-banner.visible { display: flex; }
-
     .header-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 18px 0 14px 0;
-      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--card-border);
       flex-wrap: wrap;
       gap: 12px;
     }
     .title-group h1 {
       margin: 0;
-      font-size: 1rem;
-      font-weight: 700;
+      font-size: 1.38rem;
+      font-weight: 800;
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
     }
-    .title-group a { color: var(--text); text-decoration: none; }
-    .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); display: inline-block; }
     .badge-room {
-      background: #18181b;
-      border: 1px solid var(--border);
-      color: #d4d4d8;
+      background: #064e3b;
+      color: #6ee7b7;
       font-size: 0.72rem;
-      font-weight: 600;
-      padding: 2px 8px;
+      font-weight: 800;
+      padding: 3px 9px;
       border-radius: 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    .quota-pill {
-      display: inline-flex;
-      align-items: center;
-      font-size: 0.7rem;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 6px;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
     }
-    .quota-pill.green { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
-    .quota-pill.amber { background: rgba(245, 158, 11, 0.14); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.35); }
-    .quota-pill.red { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
-    .quota-pill.unlimited { background: rgba(56, 189, 248, 0.12); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
+    .card {
+      background: var(--card-bg);
+      border-radius: 14px;
+      padding: 20px;
+      border: 1px solid var(--card-border);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    }
+    .subcard {
+      background: #09101f;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .subcard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn-main {
+      width: 100%;
+      padding: 20px;
+      font-size: 1.3rem;
+      font-weight: 800;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      color: white;
+      background: var(--success);
+      box-shadow: 0 4px 20px rgba(22, 163, 74, 0.38);
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      user-select: none;
+    }
+    .btn-main:hover { filter: brightness(1.1); }
+    .btn-main.running {
+      background: var(--danger);
+      box-shadow: 0 4px 20px rgba(220, 38, 38, 0.42);
+    }
+    .tally-pad-container {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+    }
+    @media (max-width: 600px) {
+      .tally-pad-container { flex-direction: column; }
+    }
+    .tally-pad {
+      flex: 1;
+      padding: 15px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      border: 2px solid #1e293b;
+      background: #080d18;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      user-select: none;
+      transition: all 0.2s ease;
+    }
+    .tally-pad:hover { border-color: #334155; }
+    .tally-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 1rem;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+    .tally-sub {
+      font-size: 0.74rem;
+      font-weight: 600;
+      opacity: 0.8;
+      text-transform: uppercase;
+    }
+    .tally-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #475569;
+    }
+    .tally-pad.active-live {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.24) 0%, rgba(185, 28, 28, 0.14) 100%);
+      border-color: #ef4444;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.35);
+      color: #ffffff;
+    }
+    .tally-pad.active-live .tally-dot { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+    .tally-pad.active-live .tally-header { color: #fca5a5; }
+    .tally-pad.active-paused {
+      background: linear-gradient(180deg, rgba(217, 119, 6, 0.24) 0%, rgba(180, 83, 9, 0.14) 100%);
+      border-color: #f59e0b;
+      box-shadow: 0 0 24px rgba(217, 119, 6, 0.35);
+      color: #ffffff;
+    }
+    .tally-pad.active-paused .tally-dot { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; }
+    .tally-pad.active-paused .tally-header { color: #fde68a; }
+
+    input[type="text"], select {
+      background: #060a13;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #fff;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      width: 100%;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--emerald); }
 
     .btn-action {
-      background: #18181b;
-      color: #e4e4e7;
-      border: 1px solid var(--border);
-      padding: 7px 12px;
-      border-radius: 7px;
-      font-size: 0.8rem;
-      font-weight: 600;
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 700;
       cursor: pointer;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      transition: all 0.15s ease;
     }
-    .btn-action:hover { background: #27272a; border-color: var(--border-strong); color: #fff; }
-    .btn-emerald { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
-    .btn-emerald:hover { background: rgba(16, 185, 129, 0.24); color: #fff; }
-    .btn-primary-full {
-      width: 100%;
-      padding: 11px;
-      font-size: 0.92rem;
-      font-weight: 700;
-      background: var(--emerald);
-      border: none;
-      border-radius: 8px;
-      color: #052e16;
-      cursor: pointer;
+    .btn-action:hover { background: #334155; color: #fff; }
+    .btn-emerald {
+      background: #065f46;
+      border-color: #10b981;
+      color: #ffffff;
     }
-    .btn-primary-full:hover { background: #059669; color: #fff; }
+    .btn-emerald:hover { background: #047857; }
 
-    /* COMPACT TRANSPORT TOOLBAR */
-    .toolbar {
+    .lang-grid {
       display: flex;
-      align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      align-items: center;
+    }
+    .choice-btn {
+      background: #0d1527;
+      border: 1.5px solid #1f2937;
       border-radius: 10px;
-      padding: 12px;
-    }
-    .btn-main {
-      padding: 10px 18px;
-      font-size: 0.88rem;
-      font-weight: 700;
-      border: none;
-      border-radius: 8px;
+      padding: 11px 10px;
       cursor: pointer;
-      color: #052e16;
-      background: var(--emerald);
-      transition: background 0.15s ease;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      user-select: none;
-      white-space: nowrap;
-    }
-    .btn-main:hover { background: #059669; color: #fff; }
-    .btn-main:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-main.running { background: var(--danger); color: #fff; }
-    .btn-main.running:hover { background: #dc2626; }
-
-    .tally-pad-container {
-      display: inline-flex;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 3px;
-      gap: 3px;
-    }
-    .tally-pad {
-      padding: 6px 12px;
-      border-radius: 6px;
-      cursor: pointer;
-      border: 1px solid transparent;
-      background: transparent;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      user-select: none;
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: var(--muted);
-    }
-    .tally-pad:hover { color: var(--text); }
-    .tally-dot { width: 7px; height: 7px; border-radius: 50%; background: #52525b; }
-    .tally-pad.active-live { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
-    .tally-pad.active-live .tally-dot { background: #10b981; }
-    .tally-pad.active-paused { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.4); color: #fde68a; }
-    .tally-pad.active-paused .tally-dot { background: #f59e0b; }
-
-    .lang-inline {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      margin-left: auto;
-      flex-wrap: wrap;
-    }
-    .lang-arrow { color: #71717a; font-size: 0.85rem; }
-
-    input[type="text"], input[type="email"], input[type="password"], select {
-      background: var(--input);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      color: var(--text);
-      padding: 8px 10px;
-      font-size: 0.84rem;
-      outline: none;
-    }
-    .auth-shell input { width: 100%; padding: 10px 12px; font-size: 0.92rem; }
-    input:focus, select:focus { border-color: var(--emerald); }
-
-    /* HERO OUTPUT MONITOR */
-    .teleprompter-box {
-      background: #000000;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 20px 22px;
-      min-height: 220px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .monitor-head {
-      display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      border-bottom: 1px solid #18181b;
-      padding-bottom: 10px;
+      text-align: center;
+      gap: 3px;
+      transition: all 0.15s ease;
+      color: #cbd5e1;
+      user-select: none;
     }
-    .monitor-meta {
+    .choice-btn:hover { background: #1e293b; border-color: #3b82f6; color: #ffffff; }
+    .choice-btn.active {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: #10b981;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.3);
+      color: #ffffff;
+    }
+    .choice-btn.style-choice.active {
+      background: rgba(59, 130, 246, 0.22);
+      border-color: #3b82f6;
+      box-shadow: 0 0 14px rgba(59, 130, 246, 0.35);
+    }
+    .choice-title { font-size: 0.9rem; font-weight: 800; color: #f8fafc; }
+    .choice-desc { font-size: 0.7rem; color: #94a3b8; }
+
+    .teleprompter-box {
+      background: #04070f;
+      border: 2px solid #10b981;
+      border-radius: 12px;
+      padding: 20px 22px;
+      min-height: 155px;
       display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      font-size: 0.76rem;
-      color: var(--muted);
+      flex-direction: column;
+      justify-content: center;
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.12);
+    }
+    .teleprompter-label {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #6ee7b7;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
     }
     .watermark-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.72rem;
+      font-weight: 800;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
-    .watermark-badge.live { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; }
-    .watermark-badge.muted { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: #fde68a; }
-    .pill-badge {
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: #18181b;
-      border: 1px solid var(--border);
-      color: #d4d4d8;
+    .watermark-badge.live {
+      background: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(239, 68, 68, 0.6);
+      color: #fca5a5;
+    }
+    .watermark-badge.muted {
+      background: rgba(217, 119, 6, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fde68a;
     }
     .pause-notice {
       display: none;
       align-items: center;
       gap: 8px;
-      background: rgba(245, 158, 11, 0.1);
+      background: rgba(217, 119, 6, 0.12);
       border: 1px solid rgba(245, 158, 11, 0.3);
       padding: 8px 12px;
-      border-radius: 7px;
-      font-size: 0.8rem;
-      font-weight: 600;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
       color: #fde68a;
+      margin: 8px 0;
     }
     .pause-notice.visible { display: flex; }
 
-    /* AUDIO STRIP */
-    .audio-strip {
+    .vu-meter-bar {
+      height: 8px;
+      background: #1f2937;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .vu-fill {
+      height: 100%;
+      width: 0%;
+      background: #22c55e;
+      transition: width 0.05s ease-out;
+    }
+    .booth-style-grid {
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+    }
+    .preset-row {
+      display: grid;
+      grid-template-columns: 220px 1fr;
       gap: 10px;
       align-items: center;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
     }
-    @media (max-width: 600px) { .audio-strip { grid-template-columns: 1fr; } }
-    .vu-meter-bar { height: 4px; background: #27272a; border-radius: 2px; overflow: hidden; margin-top: 8px; }
-    .vu-fill { height: 100%; width: 0%; background: var(--emerald); transition: width 0.05s ease-out; }
-
-    /* COLLAPSED SETTINGS & OBS DRAWER */
-    details.collapsible {
-      background: var(--surface);
-      border: 1px solid var(--border);
+    @media (max-width: 640px) {
+      .preset-row { grid-template-columns: 1fr; }
+    }
+    .stats-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      padding: 10px 14px;
+      background: #060a13;
+      border: 1px solid #1e293b;
       border-radius: 10px;
-      padding: 12px 14px;
+    }
+    .pill-badge {
+      font-size: 0.74rem;
+      font-weight: 800;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: #065f46;
+      color: #6ee7b7;
+      letter-spacing: 0.04em;
     }
     details.collapsible summary {
       cursor: pointer;
@@ -350,67 +352,22 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-weight: 600;
-      font-size: 0.86rem;
-      color: #d4d4d8;
+      font-weight: 800;
+      font-size: 0.95rem;
+      color: #e2e8f0;
     }
     details.collapsible summary::-webkit-details-marker { display: none; }
-    .drawer-body {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-    }
-    .section-label {
-      font-size: 0.74rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      margin-bottom: 8px;
-    }
-    .preset-row {
-      display: grid;
-      grid-template-columns: 220px 1fr;
-      gap: 8px;
-    }
-    @media (max-width: 640px) { .preset-row { grid-template-columns: 1fr; } }
-    .booth-style-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-      gap: 8px;
-    }
-    .choice-btn {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 8px;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 2px;
-      color: var(--muted);
-    }
-    .choice-btn:hover { border-color: var(--border-strong); color: var(--text); }
-    .choice-btn.active { border-color: var(--emerald); background: rgba(16, 185, 129, 0.12); color: #fff; }
-    .choice-title { font-size: 0.82rem; font-weight: 700; color: var(--text); }
-    .choice-desc { font-size: 0.68rem; color: var(--muted); }
-
     .toast {
       position: fixed;
-      bottom: 20px;
-      right: 20px;
-      background: #18181b;
-      border: 1px solid var(--border-strong);
-      color: #fff;
-      padding: 10px 14px;
+      bottom: 24px;
+      right: 24px;
+      background: #16a34a;
+      color: white;
+      padding: 12px 18px;
       border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.84rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
       z-index: 9999;
       display: none;
     }
@@ -418,18 +375,18 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.8);
+      background: rgba(2, 6, 23, 0.85);
       z-index: 9998;
       align-items: center;
       justify-content: center;
       padding: 16px;
     }
     .modal-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 22px;
-      max-width: 380px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 24px;
+      max-width: 420px;
       width: 100%;
       text-align: center;
       display: flex;
@@ -437,258 +394,266 @@
       gap: 14px;
       align-items: center;
     }
+    .auth-box {
+      width: 100%;
+      max-width: 380px;
+      margin: 72px auto;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .auth-box input {
+      background: #060a13;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #fff;
+      padding: 10px 12px;
+      font-size: 0.94rem;
+      width: 100%;
+    }
+    .auth-err {
+      display: none;
+      background: rgba(220, 38, 38, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
   </style>
 </head>
 <body>
 
-  <!-- PASSWORD RESET VIEW (?reset=<token>) -->
-  <div id="resetView" class="auth-shell" style="display:none;">
+  <div id="boothAuthGate" class="auth-box" style="display:none;">
     <div>
-      <div style="font-size:1.1rem; font-weight:700;">Spoken Light</div>
-      <div style="color:var(--muted); font-size:0.84rem; margin-top:2px;">Set a new password</div>
+      <div style="font-size:1.25rem; font-weight:800;">🌐 Spoken Light</div>
+      <div style="font-size:0.84rem; color:var(--muted); margin-top:2px;">Sound Booth Sign In</div>
     </div>
-    <div id="resetError" class="err-banner"></div>
-    <form id="resetForm" style="display:flex; flex-direction:column; gap:12px;">
-      <div class="field">
-        <label for="resetPassword">New password (8+ characters)</label>
-        <input id="resetPassword" type="password" minlength="8" required autocomplete="new-password">
-      </div>
-      <button type="submit" class="btn-primary-full">Update Password</button>
+    <div id="boothAuthErr" class="auth-err"></div>
+    <form id="boothLoginForm" style="display:flex; flex-direction:column; gap:10px;">
+      <input id="boothEmail" type="email" required autocomplete="email" placeholder="Email">
+      <input id="boothPassword" type="password" required autocomplete="current-password" placeholder="Password">
+      <button type="submit" id="boothLoginBtn" class="btn-action btn-emerald" style="width:100%; justify-content:center; padding:11px; font-size:0.95rem;">Sign In</button>
     </form>
   </div>
 
-  <!-- AUTH GATE VIEW -->
-  <div id="authGate" class="auth-shell" style="display:none;">
-    <div>
-      <a href="/" style="font-size:1.1rem; font-weight:700; color:#fff; text-decoration:none;">Spoken Light</a>
-      <div style="color:var(--muted); font-size:0.84rem; margin-top:2px;">Host Console</div>
-    </div>
-
-    <div class="auth-tabs">
-      <button type="button" id="tabLogin" class="auth-tab active">Sign In</button>
-      <button type="button" id="tabRegister" class="auth-tab">Create Account</button>
-    </div>
-
-    <div id="authError" class="err-banner"></div>
-
-    <form id="loginForm" style="display:flex; flex-direction:column; gap:12px;">
-      <div class="field">
-        <label for="loginEmail">Email</label>
-        <input id="loginEmail" type="email" required autocomplete="email" placeholder="you@example.com">
-      </div>
-      <div class="field">
-        <label for="loginPassword">Password</label>
-        <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••">
-      </div>
-      <button type="submit" class="btn-primary-full" id="loginSubmitBtn">Sign In</button>
-    </form>
-
-    <form id="registerForm" style="display:none; flex-direction:column; gap:12px;">
-      <div class="field">
-        <label for="regName">Name or Organization</label>
-        <input id="regName" type="text" required placeholder="Calvary Baptist">
-      </div>
-      <div class="field">
-        <label for="regRoom">Room code</label>
-        <input id="regRoom" type="text" required pattern="[a-zA-Z0-9-]{3,32}" placeholder="main">
-        <span class="field-hint">Attendees join at <code>/live?room=&lt;code&gt;</code></span>
-      </div>
-      <div class="field">
-        <label for="regEmail">Email</label>
-        <input id="regEmail" type="email" required autocomplete="email" placeholder="you@example.com">
-      </div>
-      <div class="field">
-        <label for="regPassword">Password (8+ characters)</label>
-        <input id="regPassword" type="password" minlength="8" required autocomplete="new-password" placeholder="Minimum 8 characters">
-      </div>
-      <div class="field" id="inviteCodeField">
-        <label for="regInvite">Invite code</label>
-        <input id="regInvite" type="text" placeholder="SL-XXXX-XXXX" autocomplete="off">
-        <span class="field-hint" id="inviteHint">Required while invite-only mode is active.</span>
-      </div>
-      <button type="submit" class="btn-primary-full" id="regSubmitBtn">Create Account</button>
-    </form>
-
-    <div style="font-size:0.82rem; color:var(--muted);">
-      Listener? <a href="/live" style="color:var(--text); text-decoration:none; font-weight:600;">Join a room &rarr;</a>
-    </div>
-  </div>
-
-  <!-- AUTHENTICATED HOST CONSOLE -->
-  <div id="consoleApp" class="container" style="display:none;">
+  <div id="boothConsole" class="container" style="display:none;">
     <div class="header-bar">
       <div class="title-group">
-        <h1>
-          <a href="/"><span class="brand-dot"></span> Spoken Light</a>
-          <span id="boothBadge" class="badge-room">main</span>
-          <span id="quotaPill" class="quota-pill green">60 MIN LEFT</span>
-        </h1>
-        <div id="boothSubhead" style="display:none;"></div>
+        <h1>🌐 Spoken Light <span id="boothBadge" class="badge-room">Live Translator</span></h1>
+        <div id="boothSubhead" style="font-size:0.84rem; color:var(--muted); margin-top:2px;">
+          Real-Time Speech Translation Console • OBS Overlay &amp; Multi-Language Stream
+        </div>
       </div>
-      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-        <button id="openReaderModalBtn" class="btn-action btn-emerald" type="button">Share QR</button>
-        <button id="saveTranscriptBtn" class="btn-action" type="button">Export .txt</button>
-        <a id="adminLinkBtn" href="/admin" class="btn-action" style="display:none;">Admin</a>
-        <button id="logoutBtn" class="btn-action" type="button">Sign Out</button>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button id="copyObsBtn" class="btn-action btn-emerald" type="button">📋 Copy OBS Overlay URL</button>
+        <button id="openReaderModalBtn" class="btn-action" type="button">🔗 Standalone Reader</button>
+        <button id="saveTranscriptBtn" class="btn-action" type="button">💾 Save Log (.txt)</button>
+        <button id="boothLogoutBtn" class="btn-action" type="button">Sign Out</button>
       </div>
     </div>
 
-    <div id="quotaExhaustedBanner" class="quota-banner">
-      <span>Minute balance exhausted. Live transcription stopped.</span>
-    </div>
+    <div class="card">
+      <!-- START / STOP -->
+      <button id="mainToggleBtn" class="btn-main" type="button">
+        ▶ START LIVE TRANSLATION
+      </button>
 
-    <!-- PRIMARY TRANSPORT STRIP -->
-    <div class="toolbar">
-      <button id="mainToggleBtn" class="btn-main" type="button">Start Translation</button>
-
+      <!-- ON-AIR / PAUSE ROCKER -->
       <div class="tally-pad-container">
-        <div id="tallyLive" class="tally-pad active-live" role="button" tabindex="0" title="Shortcut: Space or P">
-          <div class="tally-dot"></div>
-          <span>Live</span>
-        </div>
-        <div id="tallyPause" class="tally-pad" role="button" tabindex="0" title="Shortcut: W">
-          <div class="tally-dot"></div>
-          <span>Pause</span>
-        </div>
-      </div>
-
-      <div class="lang-inline">
-        <select id="sourceLanguageSelect" aria-label="Spoken Source Language">
-          <option value="en">In: English</option>
-          <option value="es">In: Español</option>
-          <option value="auto">In: Auto</option>
-        </select>
-        <span class="lang-arrow">&rarr;</span>
-        <select id="languageSelect" aria-label="Output Language">
-          <option value="es">Out: Español</option>
-          <option value="en">Out: English</option>
-          <option value="fr">Out: Français</option>
-          <option value="de">Out: Deutsch</option>
-          <option value="pt">Out: Português</option>
-          <option value="zh">Out: 中文</option>
-          <option value="ko">Out: 한국어</option>
-          <option value="vi">Out: Tiếng Việt</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- LIVE OUTPUT MONITOR -->
-    <div class="teleprompter-box" id="prompterBox">
-      <div class="monitor-head">
-        <div class="monitor-meta">
-          <div id="watermarkBadge" class="watermark-badge live">
-            <div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div>
-            <span>ROOM : LIVE</span>
+        <div id="tallyLive" class="tally-pad active-live" role="button" tabindex="0" title="Shortcut: Press Space or P">
+          <div class="tally-header">
+            <div class="tally-dot"></div>
+            <span>🔴 ON-AIR : SPEAKING</span>
           </div>
-          <span id="activeLangBadge" class="pill-badge">EN → ESPAÑOL</span>
-          <span id="viewerStatsLabel">Listeners: <strong style="color:#fafafa;">0</strong></span>
-          <span>Lines: <strong id="hudCaptionCount" style="color:#fafafa;">0</strong></span>
-          <span>Words: <strong id="hudWordCount" style="color:#fafafa;">0</strong></span>
+          <div class="tally-sub">OBS Overlay &amp; Output Live</div>
         </div>
-        <button id="btnTestQuick" type="button" class="btn-action" style="padding:4px 10px; font-size:0.76rem;">
-          Test Line
-        </button>
-      </div>
-
-      <div id="prompterPauseNotice" class="pause-notice">
-        <span>Paused — zero minutes billed. Press Space to resume.</span>
-      </div>
-
-      <div style="display:flex; flex-direction:column; gap:10px; flex:1; justify-content:center; padding:8px 0;">
-        <div id="adminLineTop" style="color:rgba(250,250,250,0.34); font-size:1.05rem; font-weight:500; line-height:1.35; display:none;"></div>
-        <div id="adminLineMid" style="color:rgba(250,250,250,0.68); font-size:1.32rem; font-weight:600; line-height:1.35; display:none;"></div>
-        <div id="adminLineActive" style="color:#ffffff; font-size:1.7rem; font-weight:700; line-height:1.35;">
-          <span style="color:#52525b; font-weight:500; font-size:0.96rem;">Click Start Translation to stream audio.</span>
+        <div id="tallyPause" class="tally-pad" role="button" tabindex="0" title="Shortcut: Press W">
+          <div class="tally-header">
+            <div class="tally-dot"></div>
+            <span>⏸ PAUSED : MUSIC / BREAK</span>
+          </div>
+          <div class="tally-sub">Clears Overlay • Prevents Singing Loops</div>
         </div>
-        <div id="adminSourcePreview" style="color:#a1a1aa; font-size:0.84rem; font-weight:500; display:none; border-top:1px solid #18181b; padding-top:8px;"></div>
       </div>
-    </div>
 
-    <!-- COMPACT AUDIO INPUT & VU METER -->
-    <div class="audio-strip">
-      <div>
-        <select id="audioSelect" style="width:100%;">
-          <option value="">Default System Mic / Soundboard</option>
+      <!-- LIVE OUTPUT LANGUAGE SELECTOR -->
+      <div class="subcard" style="border-color:#10b981; background:#071713;">
+        <div class="subcard-header">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="font-size:1.3rem;">🌐</span>
+            <div>
+              <div style="font-size:0.96rem; font-weight:800; color:#ffffff;">Output Translation Language</div>
+              <div style="font-size:0.77rem; color:var(--muted);">Instant switch for OBS overlay &amp; console preview. Any extra overlay with <code>&amp;lang=...</code> runs in parallel.</div>
+            </div>
+          </div>
+          <div id="activeLangBadge" class="pill-badge">OUTPUT: ESPAÑOL (SPANISH)</div>
+        </div>
+
+        <div class="lang-grid">
+          <button type="button" class="choice-btn lang-quick-btn active" data-lang="es" style="flex:1; min-width:120px;">
+            <span class="choice-title">🇪🇸 Español</span>
+            <span class="choice-desc">Live Spanish</span>
+          </button>
+          <button type="button" class="choice-btn lang-quick-btn" data-lang="en" style="flex:1; min-width:120px;">
+            <span class="choice-title">🇺🇸 English</span>
+            <span class="choice-desc">Original Only</span>
+          </button>
+          <div style="flex:1.2; min-width:170px;">
+            <select id="languageSelect" aria-label="Output Language">
+              <option value="es">🇪🇸 Spanish (Español)</option>
+              <option value="en">🇺🇸 English (Original)</option>
+              <option value="fr">🇫🇷 French (Français)</option>
+              <option value="de">🇩🇪 German (Deutsch)</option>
+              <option value="pt">🇧🇷 Portuguese (Português)</option>
+              <option value="zh">🇨🇳 Chinese (中文)</option>
+              <option value="ko">🇰🇷 Korean (한국어)</option>
+              <option value="vi">🇻🇳 Vietnamese (Tiếng Việt)</option>
+            </select>
+          </div>
+          <button type="button" id="copyLangObsBtn" class="btn-action" style="padding:10px 12px; white-space:nowrap;">
+            📋 Lock Lang URL
+          </button>
+        </div>
+
+        <div class="stats-strip">
+          <div id="viewerStatsLabel">📺 Connected Overlays / Viewers: <strong style="color:#f8fafc;">0</strong></div>
+          <div style="display:flex; gap:14px;">
+            <span>Lines: <strong id="hudCaptionCount" style="color:#22c55e;">0</strong></span>
+            <span>Words: <strong id="hudWordCount" style="color:#60a5fa;">0</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE DUAL-MONITOR TELEPROMPTER -->
+      <div class="teleprompter-box" id="prompterBox">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+          <div class="teleprompter-label">Live Translated Output Monitor (OBS Mirror)</div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <div id="watermarkBadge" class="watermark-badge live">
+              <div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div>
+              <span>OBS OVERLAY : LIVE</span>
+            </div>
+            <button id="btnTestQuick" type="button" class="btn-action" style="padding:4px 10px; font-size:0.76rem; background:#1e3a8a; border-color:#3b82f6; color:#fff;">
+              ⚡ Test Translation
+            </button>
+          </div>
+        </div>
+
+        <div id="prompterPauseNotice" class="pause-notice">
+          <span>⏸</span>
+          <span>PAUSED: OBS overlay is blank. Press Space or click ON-AIR when speaking resumes.</span>
+        </div>
+
+        <div id="teleprompterStack" style="display:flex; flex-direction:column; gap:8px;">
+          <div id="adminLineTop" style="color:rgba(203,213,225,0.35); font-size:1.1rem; font-weight:500; line-height:1.35; display:none;"></div>
+          <div id="adminLineMid" style="color:rgba(226,232,240,0.70); font-size:1.4rem; font-weight:600; line-height:1.35; display:none;"></div>
+          <div id="adminLineActive" style="color:#ffffff; font-size:1.85rem; font-weight:800; line-height:1.35;">
+            <span style="color:#64748b; font-weight:500; font-size:1.05rem; font-style:italic;">Click START above to translate live audio from your soundboard/mic into your selected language.</span>
+          </div>
+          <div id="adminSourcePreview" style="color:#6ee7b7; font-size:0.88rem; font-weight:600; opacity:0.88; display:none; border-top:1px solid #1e293b; padding-top:6px; margin-top:2px;"></div>
+        </div>
+      </div>
+
+      <!-- AUDIO INPUT & VU METER -->
+      <div class="subcard">
+        <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--muted);">
+          <span style="font-weight:700; color:#e2e8f0;">🎤 Soundboard / Audio Input Device</span>
+          <span id="micStatus">Mic: Inactive</span>
+        </div>
+        <select id="audioSelect">
+          <option value="">Default Soundboard / System Mic</option>
         </select>
         <div class="vu-meter-bar">
           <div id="vuFill" class="vu-fill"></div>
         </div>
       </div>
-      <span id="micStatus" style="font-size:0.78rem; color:var(--muted); white-space:nowrap;">Mic: Inactive</span>
-    </div>
 
-    <!-- SINGLE COLLAPSED SETTINGS & OBS DRAWER -->
-    <details class="collapsible">
-      <summary>
-        <span>Settings &amp; OBS Overlay</span>
-        <span id="activeStyleBadge" class="pill-badge">STYLE: BROADCAST (100%)</span>
-      </summary>
-      <div class="drawer-body">
-        <div>
-          <div class="section-label">Vocabulary Context</div>
-          <div class="preset-row">
-            <select id="contextPresetSelect" aria-label="Speech Context Preset">
-              <option value="general">General / Live Event</option>
-              <option value="church">Church / Sermon</option>
-              <option value="community">School / Municipal</option>
-            </select>
-            <input type="text" id="customContextInput" placeholder="Optional names or terms...">
+      <!-- VOCABULARY CONTEXT PRESET -->
+      <div class="subcard">
+        <div class="subcard-header">
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Context</div>
+            <div style="font-size:0.75rem; color:var(--muted);">Helps Whisper spell domain terms, names, or topics accurately before translating.</div>
           </div>
         </div>
+        <div class="preset-row">
+          <select id="contextPresetSelect" aria-label="Speech Context Preset">
+            <option value="general">General / Live Event</option>
+            <option value="church">Church / Sermon</option>
+            <option value="community">School / Municipal / Community</option>
+          </select>
+          <input type="text" id="customContextInput" placeholder="Optional names or vocabulary (e.g. Wisconsin Rapids, keynote speaker name...)">
+        </div>
+      </div>
 
-        <div>
-          <div class="section-label">OBS Browser Source</div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-            <button id="copyObsBtn" class="btn-action btn-emerald" type="button">Copy OBS URL</button>
-            <button id="copyLangObsBtn" class="btn-action" type="button">Copy Locked-Language URL</button>
-            <button id="btnClearOverlayStream" class="btn-action" type="button">Clear Display</button>
-          </div>
+      <!-- OBS OVERLAY STYLING (COLLAPSIBLE) -->
+      <details class="subcard collapsible" open>
+        <summary>
+          <span>📺 OBS Overlay Style &amp; Sizing</span>
+          <span id="activeStyleBadge" class="pill-badge" style="background:#1e3a8a; color:#93c5fd;">STYLE: BROADCAST (100%)</span>
+        </summary>
+        <div style="display:flex; flex-direction:column; gap:12px; margin-top:12px;">
           <div class="booth-style-grid">
             <button type="button" class="choice-btn style-choice active" data-style="broadcast">
-              <span class="choice-title">Broadcast</span>
-              <span class="choice-desc">2-Line Capsule</span>
+              <span class="choice-title">📺 Broadcast</span>
+              <span class="choice-desc">Glass Capsule • 2 Lines</span>
             </button>
             <button type="button" class="choice-btn style-choice" data-style="subtitles">
-              <span class="choice-title">Subtitles</span>
-              <span class="choice-desc">Classic Box</span>
+              <span class="choice-title">🔲 Subtitles</span>
+              <span class="choice-desc">Classic CC Box</span>
             </button>
             <button type="button" class="choice-btn style-choice" data-style="minimal">
-              <span class="choice-title">Minimal</span>
-              <span class="choice-desc">Frameless</span>
+              <span class="choice-title">🔤 Minimal</span>
+              <span class="choice-desc">Frameless Shadow</span>
             </button>
             <button type="button" class="choice-btn style-choice" data-style="single">
-              <span class="choice-title">Single-Line</span>
+              <span class="choice-title">➖ Single-Line</span>
               <span class="choice-desc">1-Line Ticker</span>
             </button>
             <button type="button" class="choice-btn style-choice" data-style="crawl">
-              <span class="choice-title">Kinetic</span>
+              <span class="choice-title">🚀 Kinetic</span>
               <span class="choice-desc">5-Line Stack</span>
             </button>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; margin-top:10px;">
-            <span style="font-size:0.76rem; font-weight:600; color:var(--muted);">Overlay Size</span>
-            <button type="button" id="btnScaleDown" class="btn-action" style="padding:4px 10px;">A−</button>
-            <span id="scaleLabel" style="font-family:ui-monospace,monospace; font-size:0.86rem; font-weight:700; min-width:44px; text-align:center;">100%</span>
-            <button type="button" id="btnScaleUp" class="btn-action" style="padding:4px 10px;">A+</button>
-            <button type="button" id="btnScaleReset" class="btn-action" style="padding:4px 9px; font-size:0.74rem;">Reset</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-top:8px; border-top:1px solid #1e293b;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="font-size:0.78rem; font-weight:700; color:var(--muted); text-transform:uppercase;">Font Size:</span>
+              <button type="button" id="btnScaleDown" class="btn-action" style="padding:4px 11px;">A−</button>
+              <span id="scaleLabel" style="font-family:monospace; font-size:0.95rem; font-weight:800; color:#60a5fa; min-width:46px; text-align:center;">100%</span>
+              <button type="button" id="btnScaleUp" class="btn-action" style="padding:4px 11px;">A+</button>
+              <button type="button" id="btnScaleReset" class="btn-action" style="padding:4px 10px; font-size:0.75rem;">Reset</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" id="btnTestOverlayCaption" class="btn-action" style="background:#1e3a8a; border-color:#3b82f6; color:#ffffff;">
+                ⚡ Test Caption in OBS
+              </button>
+              <button type="button" id="btnClearOverlayStream" class="btn-action">
+                🧹 Clear Overlay
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </details>
+      </details>
+    </div>
   </div>
 
-  <!-- SHARE AUDIENCE LINK / QR MODAL -->
+  <!-- OPTIONAL STANDALONE READER / AUDIENCE LINK MODAL -->
   <div id="readerModal" class="modal-backdrop">
     <div class="modal-card">
-      <div style="font-size:1rem; font-weight:700;">Share Audience Reader</div>
-      <div style="font-size:0.82rem; color:var(--muted); line-height:1.45;">
-        Scan to follow live translations in any language.
+      <div style="font-size:1.15rem; font-weight:800;">🌐 Standalone Live Reader Link</div>
+      <div style="font-size:0.84rem; color:var(--muted); line-height:1.45;">
+        Open this link on a second computer, tablet, or share the optional QR code for anyone who wants to read live translations in their own browser.
       </div>
-      <img id="readerQrImg" alt="Live Reader QR Code" style="width:210px; height:210px; border-radius:8px; background:#ffffff; padding:8px;">
-      <input type="text" id="readerLinkInput" readonly style="width:100%; font-family:ui-monospace,monospace; font-size:0.78rem; text-align:center;">
-      <div style="display:flex; gap:8px; width:100%; justify-content:center; flex-wrap:wrap;">
-        <button id="copyReaderLinkBtn" type="button" class="btn-action btn-emerald">Copy Link</button>
-        <a id="openReaderTabLink" href="/live" target="_blank" class="btn-action">Open Reader</a>
+      <img id="readerQrImg" alt="Live Reader QR Code" style="width:220px; height:220px; border-radius:12px; background:#ffffff; padding:8px;">
+      <input type="text" id="readerLinkInput" readonly style="font-family:monospace; font-size:0.8rem; text-align:center;">
+      <div style="display:flex; gap:10px; width:100%; justify-content:center; flex-wrap:wrap;">
+        <button id="copyReaderLinkBtn" type="button" class="btn-action btn-emerald">📋 Copy Link</button>
+        <a id="openReaderTabLink" href="/live" target="_blank" class="btn-action">↗ Open Reader</a>
         <button id="closeReaderModalBtn" type="button" class="btn-action">Close</button>
       </div>
     </div>
@@ -698,21 +663,26 @@
 
   <script>
     const urlParams = new URLSearchParams(window.location.search);
-    const resetTokenParam = urlParams.get('reset') || '';
-    const inviteParam = urlParams.get('invite') || '';
+    const activeRoom = (urlParams.get('room') || urlParams.get('tenant') || 'calvary').toLowerCase();
 
     const LANG_LABELS = {
-      en: 'ENGLISH', es: 'ESPAÑOL', fr: 'FRANÇAIS', de: 'DEUTSCH',
-      pt: 'PORTUGUÊS', zh: '中文', ko: '한국어', vi: 'TIẾNG VIỆT'
-    };
-    const STYLE_LABELS = {
-      broadcast: 'BROADCAST', subtitles: 'SUBTITLES', minimal: 'MINIMAL', single: 'SINGLE-LINE', crawl: 'KINETIC'
+      en: 'ENGLISH',
+      es: 'ESPAÑOL (SPANISH)',
+      fr: 'FRANÇAIS (FRENCH)',
+      de: 'DEUTSCH (GERMAN)',
+      pt: 'PORTUGUÊS (PORTUGUESE)',
+      zh: '中文 (CHINESE)',
+      ko: '한국어 (KOREAN)',
+      vi: 'TIẾNG VIỆT (VIETNAMESE)'
     };
 
-    let currentAccount = null;
-    let currentRoom = null;
-    let activeRoom = '';
-    let signupMode = 'invite_only';
+    const STYLE_LABELS = {
+      broadcast: 'BROADCAST',
+      subtitles: 'SUBTITLES',
+      minimal: 'MINIMAL',
+      single: 'SINGLE-LINE',
+      crawl: 'KINETIC CRAWL'
+    };
 
     let isStreaming = false;
     let currentMode = 'sermon';
@@ -726,34 +696,22 @@
 
     let adminSentenceStack = [];
     let sessionTranscript = [];
-    let speechHistory = [];
+    let englishHistory = [];
     let wordCountTotal = 0;
     let captionCountTotal = 0;
 
-    let currentSourceLang = 'en';
-    let currentLanguage = 'es';
-    let currentPreset = 'general';
-    let customContextText = '';
-    let currentOverlayStyle = 'broadcast';
-    let currentOverlayScale = 1.0;
+    let currentLanguage = (urlParams.get('lang') || localStorage.getItem('spoken_light_target_lang') || 'es').toLowerCase();
+    if (!LANG_LABELS[currentLanguage]) currentLanguage = 'es';
 
-    const authGate = document.getElementById('authGate');
-    const resetView = document.getElementById('resetView');
-    const consoleApp = document.getElementById('consoleApp');
-    const authError = document.getElementById('authError');
-    const resetError = document.getElementById('resetError');
-    const tabLogin = document.getElementById('tabLogin');
-    const tabRegister = document.getElementById('tabRegister');
-    const loginForm = document.getElementById('loginForm');
-    const registerForm = document.getElementById('registerForm');
-    const inviteCodeField = document.getElementById('inviteCodeField');
-    const inviteHint = document.getElementById('inviteHint');
+    let currentPreset = localStorage.getItem('spoken_light_context_preset') || 'general';
+    let customContextText = localStorage.getItem('spoken_light_custom_context') || '';
 
+    let currentOverlayStyle = localStorage.getItem('spoken_light_overlay_style') || 'broadcast';
+    let currentOverlayScale = parseFloat(localStorage.getItem('spoken_light_overlay_scale') || '1.0');
+    if (isNaN(currentOverlayScale) || currentOverlayScale < 0.75 || currentOverlayScale > 1.5) currentOverlayScale = 1.0;
+
+    // DOM refs
     const boothBadge = document.getElementById('boothBadge');
-    const boothSubhead = document.getElementById('boothSubhead');
-    const quotaPill = document.getElementById('quotaPill');
-    const quotaExhaustedBanner = document.getElementById('quotaExhaustedBanner');
-    const adminLinkBtn = document.getElementById('adminLinkBtn');
     const mainToggleBtn = document.getElementById('mainToggleBtn');
     const tallyLive = document.getElementById('tallyLive');
     const tallyPause = document.getElementById('tallyPause');
@@ -764,9 +722,11 @@
     const adminLineActive = document.getElementById('adminLineActive');
     const adminSourcePreview = document.getElementById('adminSourcePreview');
     const activeLangBadge = document.getElementById('activeLangBadge');
-    const sourceLanguageSelect = document.getElementById('sourceLanguageSelect');
     const languageSelect = document.getElementById('languageSelect');
     const langQuickBtns = document.querySelectorAll('.lang-quick-btn');
+    const copyObsBtn = document.getElementById('copyObsBtn');
+    const copyLangObsBtn = document.getElementById('copyLangObsBtn');
+    const saveTranscriptBtn = document.getElementById('saveTranscriptBtn');
     const audioSelect = document.getElementById('audioSelect');
     const vuFill = document.getElementById('vuFill');
     const micStatus = document.getElementById('micStatus');
@@ -784,6 +744,8 @@
     const readerLinkInput = document.getElementById('readerLinkInput');
     const openReaderTabLink = document.getElementById('openReaderTabLink');
 
+    boothBadge.innerText = `ROOM: ${activeRoom.toUpperCase()}`;
+
     function showToast(msg, bg = '#059669') {
       toast.style.background = bg;
       toast.innerText = msg;
@@ -791,74 +753,17 @@
       setTimeout(() => { toast.style.display = 'none'; }, 3200);
     }
 
-    function showAuthError(msg) {
-      authError.textContent = msg;
-      authError.style.display = msg ? 'block' : 'none';
-    }
-
-    function switchAuthTab(mode) {
-      showAuthError('');
-      const isReg = mode === 'register';
-      tabLogin.classList.toggle('active', !isReg);
-      tabRegister.classList.toggle('active', isReg);
-      loginForm.style.display = isReg ? 'none' : 'flex';
-      registerForm.style.display = isReg ? 'flex' : 'none';
-      inviteCodeField.style.display = signupMode === 'invite_only' ? 'flex' : 'none';
-      document.getElementById('regInvite').required = signupMode === 'invite_only';
-    }
-
-    tabLogin.addEventListener('click', () => switchAuthTab('login'));
-    tabRegister.addEventListener('click', () => switchAuthTab('register'));
-
-    function formatMinutes(seconds) {
-      if (seconds <= 0) return '0m';
-      const mins = Math.floor(seconds / 60);
-      const secs = seconds % 60;
-      if (mins >= 10) return `${mins}m`;
-      return `${mins}m ${secs}s`;
-    }
-
-    function updateQuotaUI(secondsRemaining, isUnlimited) {
-      if (!currentAccount) return;
-      currentAccount.secondsRemaining = secondsRemaining;
-      currentAccount.isUnlimited = Boolean(isUnlimited);
-      if (isUnlimited) {
-        quotaPill.className = 'quota-pill unlimited';
-        quotaPill.textContent = '∞ UNLIMITED';
-        quotaExhaustedBanner.classList.remove('visible');
-        mainToggleBtn.disabled = false;
-        return;
-      }
-      const mins = secondsRemaining / 60;
-      quotaPill.textContent = `${formatMinutes(secondsRemaining)} LEFT`;
-      if (secondsRemaining <= 0) {
-        quotaPill.className = 'quota-pill red';
-        quotaExhaustedBanner.classList.add('visible');
-        mainToggleBtn.disabled = !isStreaming;
-        if (isStreaming) stopAudioCapture();
-      } else if (mins <= 5) {
-        quotaPill.className = 'quota-pill red';
-        quotaExhaustedBanner.classList.remove('visible');
-        mainToggleBtn.disabled = false;
-      } else if (mins <= 15) {
-        quotaPill.className = 'quota-pill amber';
-        quotaExhaustedBanner.classList.remove('visible');
-        mainToggleBtn.disabled = false;
-      } else {
-        quotaPill.className = 'quota-pill green';
-        quotaExhaustedBanner.classList.remove('visible');
-        mainToggleBtn.disabled = false;
-      }
-    }
-
-    function updateLanguageUI(lang, srcLang = null) {
-      if (lang && LANG_LABELS[lang]) currentLanguage = lang;
-      if (srcLang) currentSourceLang = srcLang;
+    // Language State
+    function updateLanguageUI(lang) {
+      if (!lang || !LANG_LABELS[lang]) lang = 'es';
+      currentLanguage = lang;
+      localStorage.setItem('spoken_light_target_lang', currentLanguage);
       languageSelect.value = currentLanguage;
-      sourceLanguageSelect.value = currentSourceLang;
       langQuickBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.lang === currentLanguage));
-      const srcLabel = currentSourceLang === 'auto' ? 'AUTO' : currentSourceLang.toUpperCase();
-      activeLangBadge.innerText = `${srcLabel} → ${LANG_LABELS[currentLanguage]}`;
+      activeLangBadge.innerText = `OUTPUT: ${LANG_LABELS[currentLanguage]}`;
+      activeLangBadge.style.background = currentLanguage === 'en' ? '#1e3a8a' : '#065f46';
+      activeLangBadge.style.color = currentLanguage === 'en' ? '#93c5fd' : '#6ee7b7';
+      if (currentLanguage === 'en') adminSourcePreview.style.display = 'none';
     }
 
     function sendLanguageSetting(lang) {
@@ -866,39 +771,42 @@
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
       }
-      showToast(`🌐 Default output: ${LANG_LABELS[currentLanguage]}`);
-    }
-
-    function sendSourceLanguageSetting(src) {
-      updateLanguageUI(null, src);
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'set_source_language', language: currentSourceLang }));
-      }
-      showToast(`🎤 Spoken input: ${currentSourceLang.toUpperCase()}`, '#2563eb');
+      showToast(`🌐 Output language: ${LANG_LABELS[currentLanguage]}`);
     }
 
     langQuickBtns.forEach(btn => btn.addEventListener('click', () => sendLanguageSetting(btn.dataset.lang)));
     languageSelect.addEventListener('change', () => sendLanguageSetting(languageSelect.value));
-    sourceLanguageSelect.addEventListener('change', () => sendSourceLanguageSetting(sourceLanguageSelect.value));
 
+    // Context Preset State
     function syncContextPreset() {
       currentPreset = contextPresetSelect.value || 'general';
       customContextText = (customContextInput.value || '').trim();
+      localStorage.setItem('spoken_light_context_preset', currentPreset);
+      localStorage.setItem('spoken_light_custom_context', customContextText);
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'set_context_preset', preset: currentPreset, customContext: customContextText }));
+        ws.send(JSON.stringify({
+          type: 'set_context_preset',
+          preset: currentPreset,
+          customContext: customContextText
+        }));
       }
     }
+    contextPresetSelect.value = currentPreset;
+    customContextInput.value = customContextText;
     contextPresetSelect.addEventListener('change', () => {
       syncContextPreset();
-      showToast(`🧠 Context: ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
+      showToast(`🧠 Context preset: ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
     });
     customContextInput.addEventListener('change', syncContextPreset);
 
+    // Overlay Style & Scale
     function updateOverlayUI(style, scale) {
       if (style) currentOverlayStyle = style;
       if (typeof scale === 'number') {
         currentOverlayScale = Math.round(Math.max(0.75, Math.min(1.5, scale)) * 100) / 100;
       }
+      localStorage.setItem('spoken_light_overlay_style', currentOverlayStyle);
+      localStorage.setItem('spoken_light_overlay_scale', currentOverlayScale);
       styleButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.style === currentOverlayStyle));
       const pct = Math.round(currentOverlayScale * 100);
       activeStyleBadge.innerText = `STYLE: ${STYLE_LABELS[currentOverlayStyle] || currentOverlayStyle.toUpperCase()} (${pct}%)`;
@@ -920,32 +828,47 @@
     document.getElementById('btnScaleUp').addEventListener('click', () => sendOverlaySettings(currentOverlayStyle, currentOverlayScale + 0.05));
     document.getElementById('btnScaleReset').addEventListener('click', () => sendOverlaySettings(currentOverlayStyle, 1.0));
 
-    document.getElementById('btnTestQuick').addEventListener('click', () => {
+    function dispatchTestCaption() {
       if (ws && ws.readyState === WebSocket.OPEN) {
-        const sample = currentSourceLang === 'es'
-          ? 'Bienvenidos todos, la traducción en vivo ya está funcionando.'
-          : 'Welcome everyone, live speech translation is now running cleanly.';
-        ws.send(JSON.stringify({ type: 'test_caption', text: sample, sourceLanguage: currentSourceLang }));
-        showToast(`⚡ Sent live ${LANG_LABELS[currentLanguage]} test line`, '#2563eb');
+        ws.send(JSON.stringify({
+          type: 'test_caption',
+          text: 'Welcome everyone, thank you for joining us today.'
+        }));
+        setTimeout(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: 'test_caption',
+              text: 'Live translation is now running cleanly on the broadcast stream.'
+            }));
+          }
+        }, 1200);
+        showToast(`⚡ Sent live ${LANG_LABELS[currentLanguage]} test caption`, '#2563eb');
       } else {
-        showToast('⚠️ Connecting to room...', '#dc2626');
+        showToast('⚠️ Connecting to server... try again in a second', '#dc2626');
       }
-    });
-
+    }
+    document.getElementById('btnTestQuick').addEventListener('click', dispatchTestCaption);
+    document.getElementById('btnTestOverlayCaption').addEventListener('click', dispatchTestCaption);
     document.getElementById('btnClearOverlayStream').addEventListener('click', () => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'clear' }));
-        showToast('🧹 Display cleared');
+        showToast('🧹 Overlay cleared');
       }
     });
 
-    document.getElementById('copyObsBtn').addEventListener('click', () => {
+    // Links & Optional Reader Modal
+    copyObsBtn.addEventListener('click', () => {
       const overlayUrl = `${window.location.origin}/overlay?room=${encodeURIComponent(activeRoom)}&style=${encodeURIComponent(currentOverlayStyle)}&scale=${encodeURIComponent(currentOverlayScale)}`;
-      navigator.clipboard.writeText(overlayUrl).then(() => showToast('📋 Copied OBS Overlay URL')).catch(() => prompt('OBS Overlay URL:', overlayUrl));
+      navigator.clipboard.writeText(overlayUrl).then(() => {
+        showToast('📋 Copied OBS Overlay URL (follows active language)');
+      }).catch(() => prompt('OBS Overlay URL:', overlayUrl));
     });
-    document.getElementById('copyLangObsBtn').addEventListener('click', () => {
+
+    copyLangObsBtn.addEventListener('click', () => {
       const directUrl = `${window.location.origin}/overlay?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&style=${encodeURIComponent(currentOverlayStyle)}&scale=${encodeURIComponent(currentOverlayScale)}`;
-      navigator.clipboard.writeText(directUrl).then(() => showToast(`📋 Copied ${LANG_LABELS[currentLanguage]} OBS URL`)).catch(() => prompt('OBS URL:', directUrl));
+      navigator.clipboard.writeText(directUrl).then(() => {
+        showToast(`📋 Copied locked ${LANG_LABELS[currentLanguage]} OBS URL`);
+      }).catch(() => prompt('Locked Language OBS URL:', directUrl));
     });
 
     document.getElementById('openReaderModalBtn').addEventListener('click', () => {
@@ -958,10 +881,11 @@
     document.getElementById('closeReaderModalBtn').addEventListener('click', () => { readerModal.style.display = 'none'; });
     readerModal.addEventListener('click', (e) => { if (e.target === readerModal) readerModal.style.display = 'none'; });
     document.getElementById('copyReaderLinkBtn').addEventListener('click', () => {
-      navigator.clipboard.writeText(readerLinkInput.value).then(() => showToast('📋 Audience link copied!'));
+      navigator.clipboard.writeText(readerLinkInput.value).then(() => showToast('📋 Reader link copied!'));
     });
 
-    document.getElementById('saveTranscriptBtn').addEventListener('click', () => {
+    // Download Local Log
+    saveTranscriptBtn.addEventListener('click', () => {
       if (sessionTranscript.length === 0) {
         showToast('ℹ️ No translated lines captured yet', '#334155');
         return;
@@ -972,25 +896,22 @@
       const blob = new Blob([header + sessionTranscript.join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = filename;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
       showToast(`💾 Saved ${filename}`);
     });
 
-    document.getElementById('logoutBtn').addEventListener('click', async () => {
-      stopAudioCapture();
-      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      window.location.href = '/booth';
-    });
-
+    // Audio Device Enum
     async function populateAudioDevices() {
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const audioInputs = devices.filter(d => d.kind === 'audioinput');
         const prev = audioSelect.value;
-        audioSelect.innerHTML = '<option value="">Default System Mic / Soundboard</option>';
+        audioSelect.innerHTML = '<option value="">Default Soundboard / System Mic</option>';
         audioInputs.forEach((device, i) => {
           const opt = document.createElement('option');
           opt.value = device.deviceId;
@@ -1000,12 +921,17 @@
         if (prev) audioSelect.value = prev;
       } catch (_) {}
     }
+    if (navigator.mediaDevices) {
+      navigator.mediaDevices.addEventListener('devicechange', populateAudioDevices);
+      populateAudioDevices();
+    }
 
+    // Teleprompter Rendering
     function renderAdminStack() {
       if (adminSentenceStack.length === 0) {
         adminLineTop.style.display = 'none';
         adminLineMid.style.display = 'none';
-        adminLineActive.innerHTML = '<span style="color:#64748b; font-style:italic;">Listening for speech...</span>';
+        adminLineActive.innerHTML = '<span style="color:#64748b; font-style:italic;">Listening to audio input...</span>';
         return;
       }
       if (adminSentenceStack.length === 1) {
@@ -1037,22 +963,22 @@
       renderAdminStack();
 
       if (cleanSource && cleanSource !== clean) {
-        adminSourcePreview.innerText = `SRC: ${cleanSource}`;
+        adminSourcePreview.innerText = `EN: ${cleanSource}`;
         adminSourcePreview.style.display = 'block';
       } else {
         adminSourcePreview.style.display = 'none';
       }
 
       if (cleanSource) {
-        speechHistory.push(cleanSource);
-        if (speechHistory.length > 6) speechHistory.shift();
-      } else {
-        speechHistory.push(clean);
-        if (speechHistory.length > 6) speechHistory.shift();
+        englishHistory.push(cleanSource);
+        if (englishHistory.length > 6) englishHistory.shift();
+      } else if (currentLanguage === 'en') {
+        englishHistory.push(clean);
+        if (englishHistory.length > 6) englishHistory.shift();
       }
 
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      sessionTranscript.push(cleanSource && cleanSource !== clean ? `[${timeStr}] ${clean}\n    (SRC: ${cleanSource})` : `[${timeStr}] ${clean}`);
+      sessionTranscript.push(cleanSource && cleanSource !== clean ? `[${timeStr}] ${clean}\n    (EN: ${cleanSource})` : `[${timeStr}] ${clean}`);
 
       captionCountTotal++;
       wordCountTotal += clean.split(/\s+/).filter(Boolean).length;
@@ -1060,19 +986,20 @@
       hudWordCount.innerText = wordCountTotal;
     }
 
+    // Mode Switching
     function updateModeUI(newMode) {
       currentMode = newMode;
       if (newMode === 'worship') {
         tallyLive.classList.remove('active-live');
         tallyPause.classList.add('active-paused');
         watermarkBadge.className = 'watermark-badge muted';
-        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>ROOM : PAUSED</span>';
+        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>OBS OVERLAY : PAUSED</span>';
         prompterPauseNotice.classList.add('visible');
       } else {
         tallyPause.classList.remove('active-paused');
         tallyLive.classList.add('active-live');
         watermarkBadge.className = 'watermark-badge live';
-        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>ROOM : LIVE</span>';
+        watermarkBadge.innerHTML = '<div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div><span>OBS OVERLAY : LIVE</span>';
         prompterPauseNotice.classList.remove('visible');
       }
     }
@@ -1082,21 +1009,25 @@
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'set_mode', mode: newMode }));
       }
-      showToast(newMode === 'worship' ? 'Paused — 0 minutes billed' : 'Live — Translating', newMode === 'worship' ? '#b45309' : '#059669');
+      showToast(newMode === 'worship' ? '⏸ Paused — Overlay cleared' : '🔴 Live — Overlay active', newMode === 'worship' ? '#d97706' : '#dc2626');
     }
 
     tallyLive.addEventListener('click', () => setMode('sermon'));
     tallyPause.addEventListener('click', () => setMode('worship'));
 
     window.addEventListener('keydown', (e) => {
-      if (consoleApp.style.display === 'none') return;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (e.key === ' ' || e.key.toLowerCase() === 'p') { e.preventDefault(); setMode('sermon'); }
-      else if (e.key.toLowerCase() === 'w') { e.preventDefault(); setMode('worship'); }
+      if (e.key === ' ' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setMode('sermon');
+      } else if (e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        setMode('worship');
+      }
     });
 
+    // WebSocket Edge Sync
     function connectWebSocket() {
-      if (!activeRoom) return;
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(activeRoom)}&role=booth`);
@@ -1106,8 +1037,8 @@
         heartbeatInterval = setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
         }, 25000);
+
         ws.send(JSON.stringify({ type: 'set_overlay_style', style: currentOverlayStyle, scale: currentOverlayScale }));
-        ws.send(JSON.stringify({ type: 'set_source_language', language: currentSourceLang }));
         ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
         ws.send(JSON.stringify({ type: 'set_context_preset', preset: currentPreset, customContext: customContextText }));
       };
@@ -1116,18 +1047,14 @@
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'pong') return;
-          if (data.type === 'quota_update') {
-            updateQuotaUI(data.secondsRemaining, data.isUnlimited);
-          } else if (data.type === 'overlay_style') {
+          if (data.type === 'overlay_style') {
             updateOverlayUI(data.style, data.scale);
           } else if (data.type === 'language_change' && data.language) {
-            updateLanguageUI(data.language, null);
-          } else if (data.type === 'source_language_change' && data.language) {
-            updateLanguageUI(null, data.language);
+            updateLanguageUI(data.language);
           } else if (data.type === 'viewer_stats') {
             const parts = Object.entries(data.byLanguage || {}).map(([code, count]) => `${count} ${code.toUpperCase()}`);
             const breakdown = parts.length > 0 ? ` (${parts.join(' • ')})` : '';
-            viewerStatsLabel.innerHTML = `Listeners: <strong style="color:#fafafa;">${data.totalViewers || 0}</strong><span style="color:#6ee7b7;">${breakdown}</span>`;
+            viewerStatsLabel.innerHTML = `📺 Connected Overlays / Viewers: <strong style="color:#f8fafc;">${data.totalViewers || 0}</strong><span style="color:#6ee7b7;">${breakdown}</span>`;
           } else if (data.type === 'caption' && data.text) {
             pushAdminCaption(data.text, data.sourceText || null);
           } else if (data.type === 'clear') {
@@ -1145,30 +1072,13 @@
       ws.onclose = () => {
         ws = null;
         if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-        if (currentAccount) setTimeout(connectWebSocket, 2500);
+        setTimeout(connectWebSocket, 2000);
       };
     }
 
-    function stopAudioCapture() {
-      isStreaming = false;
-      if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
-      if (scriptProcessor) { try { scriptProcessor.disconnect(); } catch (_) {} scriptProcessor = null; }
-      if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
-      if (audioContext) { try { audioContext.close(); } catch (_) {} audioContext = null; }
-      vuFill.style.width = '0%';
-      mainToggleBtn.classList.remove('running');
-      mainToggleBtn.innerText = 'Start Translation';
-      micStatus.innerText = 'Mic: Inactive';
-      micStatus.style.color = 'var(--muted)';
-    }
-
+    // Audio Ingest & WAV Chunk Upload Pipeline
     mainToggleBtn.addEventListener('click', async () => {
       if (!isStreaming) {
-        if (currentAccount && !currentAccount.isUnlimited && currentAccount.secondsRemaining <= 0) {
-          quotaExhaustedBanner.classList.add('visible');
-          showToast('⚠️ Minute balance exhausted', '#dc2626');
-          return;
-        }
         try {
           connectWebSocket();
           const deviceId = audioSelect.value;
@@ -1253,43 +1163,25 @@
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
               try {
-                const recentHistory = (speechHistory.slice(-3).join(' ') || '').slice(-250);
+                const recentHistory = (englishHistory.slice(-3).join(' ') || '').slice(-250);
                 const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
                 const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
 
-                const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&sourceLang=${encodeURIComponent(currentSourceLang)}`, {
+                const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`, {
                   method: 'POST',
                   credentials: 'same-origin',
                   signal: controller.signal,
                   headers: {
                     'Content-Type': 'audio/wav',
                     'X-Context-Continuity': b64Context,
-                    'X-Source-Language': currentSourceLang,
                     'X-Target-Language': currentLanguage,
                     'X-Context-Preset': currentPreset,
                     'X-Custom-Context': b64Custom
                   },
                   body: wavBlob
                 });
-
-                if (res.status === 402) {
-                  updateQuotaUI(0, false);
-                  stopAudioCapture();
-                  showToast('⚠️ Minute balance exhausted', '#dc2626');
-                  uploadQueue = [];
-                  break;
-                }
-                if (res.status === 401 || res.status === 403) {
-                  stopAudioCapture();
-                  showToast('⚠️ Session expired — please sign in again', '#dc2626');
-                  window.location.reload();
-                  break;
-                }
                 if (res.ok) {
                   const data = await res.json();
-                  if (typeof data.secondsRemaining === 'number') {
-                    updateQuotaUI(data.secondsRemaining, data.isUnlimited);
-                  }
                   if (data.ok && data.text) {
                     pushAdminCaption(data.text, data.sourceText || null);
                   }
@@ -1312,7 +1204,9 @@
             const samples = Float32Array.from(speechBuffer);
             speechBuffer = [];
             if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-            if (uploadQueue.length >= MAX_UPLOAD_QUEUE) uploadQueue.shift();
+            if (uploadQueue.length >= MAX_UPLOAD_QUEUE) {
+              uploadQueue.shift();
+            }
             uploadQueue.push(encodeWAV(samples));
             processUploadQueue();
           }
@@ -1326,7 +1220,8 @@
               return;
             }
             const inputData = e.inputBuffer.getChannelData(0);
-            let sum = 0; let peak = 0;
+            let sum = 0;
+            let peak = 0;
             for (let i = 0; i < inputData.length; i++) {
               const val = inputData[i];
               sum += val * val;
@@ -1334,6 +1229,7 @@
             }
             const rms = Math.sqrt(sum / inputData.length);
             const isSpeaking = rms > RMS_THRESHOLD || peak > PEAK_THRESHOLD;
+
             if (isSpeaking) {
               if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               if (speechBuffer.length === 0 && preRollBuffer.length > 0) {
@@ -1341,13 +1237,19 @@
                 preRollBuffer = [];
               }
               speechBuffer.push(...inputData);
-              if (speechBuffer.length / SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) flushSpeechChunk();
+              if (speechBuffer.length / SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) {
+                flushSpeechChunk();
+              }
             } else {
               preRollBuffer.push(...inputData);
-              if (preRollBuffer.length > PRE_ROLL_SAMPLES) preRollBuffer.splice(0, preRollBuffer.length - PRE_ROLL_SAMPLES);
+              if (preRollBuffer.length > PRE_ROLL_SAMPLES) {
+                preRollBuffer.splice(0, preRollBuffer.length - PRE_ROLL_SAMPLES);
+              }
               if (speechBuffer.length > 0) {
                 speechBuffer.push(...inputData);
-                if (!silenceTimer) silenceTimer = setTimeout(flushSpeechChunk, PAUSE_DEBOUNCE_MS);
+                if (!silenceTimer) {
+                  silenceTimer = setTimeout(flushSpeechChunk, PAUSE_DEBOUNCE_MS);
+                }
               }
             }
           };
@@ -1358,156 +1260,104 @@
             analyser.getByteFrequencyData(pcmData);
             let sum = 0;
             for (let i = 0; i < pcmData.length; i++) sum += pcmData[i];
-            vuFill.style.width = Math.min(100, Math.round(((sum / pcmData.length) / 128) * 100)) + '%';
+            const pct = Math.min(100, Math.round(((sum / pcmData.length) / 128) * 100));
+            vuFill.style.width = pct + '%';
             animFrame = requestAnimationFrame(drawVU);
           }
           drawVU();
 
           isStreaming = true;
           mainToggleBtn.classList.add('running');
-          mainToggleBtn.innerText = 'Stop Translation';
+          mainToggleBtn.innerText = '⏹ STOP LIVE TRANSLATION';
           micStatus.innerText = 'Mic: Live 16kHz';
           micStatus.style.color = '#22c55e';
         } catch (err) {
           alert('Error opening audio input: ' + err.message);
         }
       } else {
-        stopAudioCapture();
+        isStreaming = false;
+        if (animFrame) cancelAnimationFrame(animFrame);
+        if (scriptProcessor) scriptProcessor.disconnect();
+        if (audioStream) audioStream.getTracks().forEach(t => t.stop());
+        if (audioContext) audioContext.close();
+        vuFill.style.width = '0%';
+        mainToggleBtn.classList.remove('running');
+        mainToggleBtn.innerText = '▶ START LIVE TRANSLATION';
+        micStatus.innerText = 'Mic: Inactive';
+        micStatus.style.color = 'var(--muted)';
       }
     });
 
-    function enterConsole(account, rooms) {
-      currentAccount = account;
-      const requestedRoom = (urlParams.get('room') || '').trim().toLowerCase();
-      currentRoom = rooms.find(r => r.slug === requestedRoom) || rooms[0] || null;
-      if (!currentRoom) {
-        showAuthError('No room found on this account. Contact admin.');
-        return;
-      }
-      activeRoom = currentRoom.slug;
-      currentSourceLang = currentRoom.defaultSourceLang || 'en';
-      currentLanguage = currentRoom.defaultTargetLang || 'es';
-      currentPreset = currentRoom.contextPreset || 'general';
-      customContextText = currentRoom.customContext || '';
-      currentOverlayStyle = currentRoom.overlayStyle || 'broadcast';
-      currentOverlayScale = typeof currentRoom.overlayScale === 'number' ? currentRoom.overlayScale : 1.0;
+    const boothAuthGate = document.getElementById('boothAuthGate');
+    const boothConsole = document.getElementById('boothConsole');
+    const boothAuthErr = document.getElementById('boothAuthErr');
+    const boothLoginForm = document.getElementById('boothLoginForm');
+    const boothLogoutBtn = document.getElementById('boothLogoutBtn');
 
-      boothBadge.textContent = `ROOM: ${activeRoom.toUpperCase()}`;
-      boothSubhead.textContent = `${account.displayName} (${account.email}) • Live Speech Translator`;
-      adminLinkBtn.style.display = account.isAdmin ? 'inline-flex' : 'none';
-      contextPresetSelect.value = currentPreset;
-      customContextInput.value = customContextText;
-
-      updateQuotaUI(account.secondsRemaining, account.isUnlimited);
-      updateLanguageUI(currentLanguage, currentSourceLang);
+    function enterBooth() {
+      boothAuthGate.style.display = 'none';
+      boothConsole.style.display = 'flex';
+      updateLanguageUI(currentLanguage);
       updateOverlayUI(currentOverlayStyle, currentOverlayScale);
-
-      authGate.style.display = 'none';
-      resetView.style.display = 'none';
-      consoleApp.style.display = 'flex';
-
-      if (navigator.mediaDevices) {
-        navigator.mediaDevices.addEventListener('devicechange', populateAudioDevices);
-        populateAudioDevices();
-      }
       connectWebSocket();
     }
 
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      showAuthError('');
-      const email = document.getElementById('loginEmail').value.trim();
-      const password = document.getElementById('loginPassword').value;
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        showAuthError(data.error || 'Sign-in failed.');
-        return;
-      }
-      enterConsole(data.account, data.rooms || []);
-    });
-
-    registerForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      showAuthError('');
-      const payload = {
-        displayName: document.getElementById('regName').value.trim(),
-        roomSlug: document.getElementById('regRoom').value.trim().toLowerCase(),
-        email: document.getElementById('regEmail').value.trim(),
-        password: document.getElementById('regPassword').value,
-        inviteCode: document.getElementById('regInvite').value.trim()
-      };
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        showAuthError(data.error || 'Registration failed.');
-        return;
-      }
-      enterConsole(data.account, data.rooms || []);
-      showToast('🎉 Account created and ready to translate!');
-    });
-
-    document.getElementById('resetForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      resetError.style.display = 'none';
-      const password = document.getElementById('resetPassword').value;
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: resetTokenParam, password })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        resetError.textContent = data.error || 'Password reset failed.';
-        resetError.style.display = 'block';
-        return;
-      }
-      history.replaceState({}, '', '/booth');
-      enterConsole(data.account, data.rooms || []);
-      showToast('✅ Password updated!');
-    });
-
-    async function bootstrap() {
-      if (resetTokenParam) {
-        resetView.style.display = 'flex';
-        return;
-      }
-      try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-        const data = await res.json();
-        signupMode = data.signupMode || 'invite_only';
-        if (data.authenticated && data.account) {
-          enterConsole(data.account, data.rooms || []);
-        } else {
-          authGate.style.display = 'flex';
-          if (inviteParam) {
-            document.getElementById('regInvite').value = inviteParam;
-            switchAuthTab('register');
-          } else {
-            switchAuthTab('login');
-          }
-          if (signupMode === 'open') {
-            inviteHint.textContent = 'Open self-signup is enabled.';
-          }
-        }
-      } catch (_) {
-        authGate.style.display = 'flex';
-        showAuthError('Unable to reach Spoken Light server.');
-      }
+    function showBoothLogin() {
+      boothConsole.style.display = 'none';
+      boothAuthGate.style.display = 'flex';
     }
 
-    bootstrap();
+    boothLoginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      boothAuthErr.style.display = 'none';
+      const btn = document.getElementById('boothLoginBtn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('boothEmail').value.trim(),
+            password: document.getElementById('boothPassword').value
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          boothAuthErr.textContent = data.error || 'Invalid email or password';
+          boothAuthErr.style.display = 'block';
+          return;
+        }
+        enterBooth();
+      } catch (err) {
+        boothAuthErr.textContent = 'Connection error. Please try again.';
+        boothAuthErr.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    });
+
+    boothLogoutBtn.addEventListener('click', async () => {
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      window.location.reload();
+    });
+
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.authenticated) {
+          enterBooth();
+        } else {
+          showBoothLogin();
+        }
+      } catch (_) {
+        showBoothLogin();
+      }
+    })();
   </script>
 </body>
 </html>
