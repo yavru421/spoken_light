@@ -431,14 +431,32 @@
   <div id="boothAuthGate" class="auth-box" style="display:none;">
     <div>
       <div style="font-size:1.25rem; font-weight:800;">🌐 Spoken Light</div>
-      <div style="font-size:0.84rem; color:var(--muted); margin-top:2px;">Sound Booth Sign In</div>
+      <div style="font-size:0.84rem; color:var(--muted); margin-top:4px;">
+        Request quick phone approval to open the Sound Booth Console.
+      </div>
     </div>
     <div id="boothAuthErr" class="auth-err"></div>
-    <form id="boothLoginForm" style="display:flex; flex-direction:column; gap:10px;">
-      <input id="boothEmail" type="email" required autocomplete="email" placeholder="Email">
-      <input id="boothPassword" type="password" required autocomplete="current-password" placeholder="Password">
-      <button type="submit" id="boothLoginBtn" class="btn-action btn-emerald" style="width:100%; justify-content:center; padding:11px; font-size:0.95rem;">Sign In</button>
+
+    <form id="boothRequestForm" style="display:flex; flex-direction:column; gap:10px;">
+      <input id="boothRequesterName" type="text" required maxlength="60" placeholder="Who's in the booth? (e.g. Sound Booth, Zach)">
+      <button type="submit" id="boothRequestBtn" class="btn-action btn-emerald" style="width:100%; justify-content:center; padding:12px; font-size:0.96rem;">
+        📲 Request Approval on Telegram
+      </button>
     </form>
+
+    <div id="boothWaitingState" style="display:none; flex-direction:column; gap:10px; text-align:center; padding:12px; background:#081121; border:1px solid #1e3a8a; border-radius:10px;">
+      <div style="font-weight:800; color:#93c5fd; font-size:0.95rem;">⏳ Waiting for John's tap on Telegram...</div>
+      <div style="font-size:0.8rem; color:var(--muted);">This screen unlocks automatically the moment it's approved.</div>
+      <button type="button" id="boothCancelWaitBtn" class="btn-action" style="justify-content:center;">Cancel / Try Again</button>
+    </div>
+
+    <details style="border-top:1px solid #1e293b; padding-top:10px;">
+      <summary style="cursor:pointer; font-size:0.78rem; color:var(--muted);">Owner Offline Passcode Override</summary>
+      <form id="boothPasscodeForm" style="display:flex; gap:8px; margin-top:8px;">
+        <input id="boothPasscode" type="password" placeholder="Owner passcode" required>
+        <button type="submit" class="btn-action">Unlock</button>
+      </form>
+    </details>
   </div>
 
   <div id="boothConsole" class="container" style="display:none;">
@@ -1065,6 +1083,9 @@
             updateModeUI(data.isMuted ? 'worship' : 'sermon');
           } else if (data.type === 'mode_change') {
             updateModeUI(data.mode);
+          } else if (data.type === 'force_stop') {
+            if (isStreaming) mainToggleBtn.click();
+            window.location.reload();
           }
         } catch (_) {}
       };
@@ -1180,6 +1201,11 @@
                   },
                   body: wavBlob
                 });
+                if (res.status === 401 || res.status === 503) {
+                  if (isStreaming) mainToggleBtn.click();
+                  window.location.reload();
+                  break;
+                }
                 if (res.ok) {
                   const data = await res.json();
                   if (data.ok && data.text) {
@@ -1291,10 +1317,19 @@
     const boothAuthGate = document.getElementById('boothAuthGate');
     const boothConsole = document.getElementById('boothConsole');
     const boothAuthErr = document.getElementById('boothAuthErr');
-    const boothLoginForm = document.getElementById('boothLoginForm');
+    const boothRequestForm = document.getElementById('boothRequestForm');
+    const boothWaitingState = document.getElementById('boothWaitingState');
+    const boothPasscodeForm = document.getElementById('boothPasscodeForm');
     const boothLogoutBtn = document.getElementById('boothLogoutBtn');
+    let pollTimer = null;
+
+    function showErr(msg) {
+      boothAuthErr.textContent = msg;
+      boothAuthErr.style.display = msg ? 'block' : 'none';
+    }
 
     function enterBooth() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       boothAuthGate.style.display = 'none';
       boothConsole.style.display = 'flex';
       updateLanguageUI(currentLanguage);
@@ -1302,60 +1337,136 @@
       connectWebSocket();
     }
 
-    function showBoothLogin() {
+    function showBoothGate(errMsg = '') {
       boothConsole.style.display = 'none';
       boothAuthGate.style.display = 'flex';
+      const savedName = localStorage.getItem('sl_requester_name') || '';
+      if (savedName) document.getElementById('boothRequesterName').value = savedName;
+      showErr(errMsg);
     }
 
-    boothLoginForm.addEventListener('submit', async (e) => {
+    function startPolling(reqId, pollSecret) {
+      if (pollTimer) clearInterval(pollTimer);
+      boothRequestForm.style.display = 'none';
+      boothWaitingState.style.display = 'flex';
+      showErr('');
+
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/tg-auth/poll?id=${encodeURIComponent(reqId)}&secret=${encodeURIComponent(pollSecret)}`, {
+            credentials: 'same-origin'
+          });
+          const data = await res.json().catch(() => ({}));
+          if (data.status === 'approved') {
+            localStorage.removeItem('sl_pending_req');
+            enterBooth();
+          } else if (data.status === 'denied' || data.status === 'revoked') {
+            clearInterval(pollTimer); pollTimer = null;
+            localStorage.removeItem('sl_pending_req');
+            boothWaitingState.style.display = 'none';
+            boothRequestForm.style.display = 'flex';
+            showErr('Access request was denied.');
+          } else if (data.status === 'killed') {
+            clearInterval(pollTimer); pollTimer = null;
+            localStorage.removeItem('sl_pending_req');
+            boothWaitingState.style.display = 'none';
+            boothRequestForm.style.display = 'flex';
+            showErr('Spoken Light is currently locked by the administrator.');
+          } else if (data.status === 'expired' || res.status === 404) {
+            clearInterval(pollTimer); pollTimer = null;
+            localStorage.removeItem('sl_pending_req');
+            boothWaitingState.style.display = 'none';
+            boothRequestForm.style.display = 'flex';
+            showErr('Request expired. Click Request Approval again.');
+          }
+        } catch (_) {}
+      }, 2000);
+    }
+
+    boothRequestForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      boothAuthErr.style.display = 'none';
-      const btn = document.getElementById('boothLoginBtn');
+      showErr('');
+      const btn = document.getElementById('boothRequestBtn');
+      const label = document.getElementById('boothRequesterName').value.trim() || 'Sound Booth';
+      localStorage.setItem('sl_requester_name', label);
       btn.disabled = true;
-      btn.textContent = 'Signing in...';
+      btn.textContent = 'Sending to Telegram...';
       try {
-        const res = await fetch('/api/auth/login', {
+        const res = await fetch('/api/tg-auth/request', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: document.getElementById('boothEmail').value.trim(),
-            password: document.getElementById('boothPassword').value
-          })
+          body: JSON.stringify({ label, room: activeRoom })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) {
-          boothAuthErr.textContent = data.error || 'Invalid email or password';
-          boothAuthErr.style.display = 'block';
+          showErr(data.error || 'Could not send request');
+          return;
+        }
+        localStorage.setItem('sl_pending_req', JSON.stringify({ id: data.requestId, secret: data.pollSecret }));
+        startPolling(data.requestId, data.pollSecret);
+      } catch (_) {
+        showErr('Connection error. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📲 Request Approval on Telegram';
+      }
+    });
+
+    document.getElementById('boothCancelWaitBtn').addEventListener('click', () => {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      localStorage.removeItem('sl_pending_req');
+      boothWaitingState.style.display = 'none';
+      boothRequestForm.style.display = 'flex';
+    });
+
+    boothPasscodeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showErr('');
+      try {
+        const res = await fetch('/api/tg-auth/passcode', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: document.getElementById('boothPasscode').value })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showErr(data.error || 'Invalid owner passcode');
           return;
         }
         enterBooth();
-      } catch (err) {
-        boothAuthErr.textContent = 'Connection error. Please try again.';
-        boothAuthErr.style.display = 'block';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Sign In';
+      } catch (_) {
+        showErr('Connection error.');
       }
     });
 
     boothLogoutBtn.addEventListener('click', async () => {
       if (ws) { try { ws.close(); } catch (_) {} ws = null; }
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      await fetch('/api/tg-auth/logout', { method: 'POST', credentials: 'same-origin' });
       window.location.reload();
     });
 
     (async () => {
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const res = await fetch('/api/tg-auth/status', { credentials: 'same-origin' });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.authenticated) {
           enterBooth();
-        } else {
-          showBoothLogin();
+          return;
+        }
+        if (data.killed) {
+          showBoothGate('Spoken Light is currently locked via Telegram kill switch.');
+          return;
+        }
+        showBoothGate();
+        const pendingRaw = localStorage.getItem('sl_pending_req');
+        if (pendingRaw) {
+          const p = JSON.parse(pendingRaw);
+          if (p && p.id && p.secret) startPolling(p.id, p.secret);
         }
       } catch (_) {
-        showBoothLogin();
+        showBoothGate();
       }
     })();
   </script>

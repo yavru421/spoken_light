@@ -1,4 +1,10 @@
-import { getSessionContext, handleAuthAndAdminRoutes, jsonResponse } from "./auth.js";
+import { handleAuthAndAdminRoutes, jsonResponse } from "./auth.js";
+import {
+  handleTelegramGateRoutes,
+  isServiceKilled,
+  notifyLiveStreamStart,
+  verifyBoothAccess
+} from "./tg-gate.js";
 
 const PROFANITY_PATTERN = /\b(motherfuck\w*|fuck\w*|fck\w*|shit\w*|bullshit\w*|damn\w*|dammit|hell\b|bitch\w*|bastard\w*|asshole\w*|crap\w*|piss\w*|dick\w*|cock\w*|pussy\w*|cunt\w*|slut\w*|whore\w*|nigger\w*|nigga\w*|faggot\w*|retard\w*)\b/i;
 
@@ -1403,6 +1409,16 @@ export class CaptionDurableObject {
       }
     }
 
+    if (url.pathname === "/internal/force-stop" && request.method === "POST") {
+      this.audioChunks = [];
+      this.lastTranscription = "";
+      this.broadcast({ type: "clear", reason: "remote_kill" });
+      this.broadcast({ type: "force_stop" });
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
     if (url.pathname === "/internal/notify-archive-completed" && request.method === "POST") {
       try {
         const payload = await request.json();
@@ -1511,6 +1527,25 @@ export class CaptionDurableObject {
 
       try {
         const cmd = JSON.parse(message);
+
+        // Viewer/overlay sockets may ONLY set their own socket language; all room control commands require booth role
+        if (cmd.type === "set_socket_language") {
+          const sockLang = cmd.language ? normalizeLanguage(cmd.language) : null;
+          const prevMeta = this.getSocketMeta(ws);
+          try {
+            if (typeof ws.serializeAttachment === "function") {
+              ws.serializeAttachment({ lang: sockLang, role: prevMeta.role || "viewer" });
+            }
+          } catch (_) {}
+          this.broadcastViewerStats();
+          return;
+        }
+
+        const senderMeta = this.getSocketMeta(ws);
+        if (senderMeta.role !== "booth") {
+          return;
+        }
+
         if (cmd.type === "set_mode") {
           this.currentMode = cmd.mode === "worship" ? "worship" : "sermon";
           this.autoWorshipMuted = false;
@@ -2115,7 +2150,40 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       return new Response(null, { status: 204 });
     }
 
-    // Direct API: Live Caption Translation Diagnostic / Preview
+    // Telegram Tap-to-Approve & Instant Kill Switch Endpoints
+    if (url.pathname.startsWith("/api/tg-auth/") || url.pathname === "/api/tg-act") {
+      const tgRes = await handleTelegramGateRoutes(request, env, url);
+      if (tgRes) return sanitizeResponseHeaders(tgRes);
+    }
+
+    // Legacy owner login fallback endpoints
+    if (
+      url.pathname === "/api/auth/login" ||
+      url.pathname === "/api/auth/logout" ||
+      url.pathname === "/api/auth/me"
+    ) {
+      const authRes = await handleAuthAndAdminRoutes(request, env, url);
+      if (authRes) return sanitizeResponseHeaders(authRes);
+    }
+
+    // Global Telegram Kill Switch check on all AI / write endpoints
+    const isAiOrBoothWrite =
+      (url.pathname === "/api/transcribe" && request.method === "POST") ||
+      (url.pathname === "/api/translate" && request.method === "POST") ||
+      (request.headers.get("Upgrade") === "websocket" && (url.searchParams.get("role") || "").toLowerCase() === "booth");
+
+    let boothAccess = null;
+    if (isAiOrBoothWrite) {
+      if (await isServiceKilled(env)) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Service locked via Telegram kill switch" }, 503));
+      }
+      boothAccess = await verifyBoothAccess(request, env);
+      if (!boothAccess) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Telegram booth approval required" }, 401));
+      }
+    }
+
+    // Direct API: Live Caption Translation Diagnostic / Preview (protected by booth approval)
     if (url.pathname === "/api/translate" && request.method === "POST") {
       try {
         const body = await request.json();
@@ -2149,18 +2217,7 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       }
     }
 
-    // Direct API: Sound Booth Login / Logout / Session Check (PBKDF2 + HttpOnly Cookie)
-    if (
-      url.pathname === "/api/auth/login" ||
-      url.pathname === "/api/auth/logout" ||
-      url.pathname === "/api/auth/me"
-    ) {
-      const authRes = await handleAuthAndAdminRoutes(request, env, url);
-      if (authRes) return sanitizeResponseHeaders(authRes);
-    }
-
     // Dynamic Multi-Tenant Subdomain & Room Resolution
-    // Default room is "demo" (sandbox) so public visitors cannot touch live church broadcasts
     let tenantId = "demo";
     const host = url.hostname.toLowerCase();
     const subMatch = host.match(/^([a-z0-9\-]+)\.(spokenlight\.app|dondlingergc\.com)$/);
@@ -2174,16 +2231,10 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       tenantId = request.headers.get("X-Tenant-ID").toLowerCase();
     }
 
-    // Protect Sound Booth transcription and booth control WebSockets behind login session
-    const isBoothWs =
-      request.headers.get("Upgrade") === "websocket" &&
-      (url.searchParams.get("role") || "").toLowerCase() === "booth";
-    const isTranscribe = url.pathname === "/api/transcribe" && request.method === "POST";
-    if (isBoothWs || isTranscribe) {
-      const session = await getSessionContext(request, env);
-      if (!session) {
-        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Sign in required" }, 401));
-      }
+    // Send 1-per-30-min Telegram LIVE alert with 1-tap Kill button when transcription starts
+    if (url.pathname === "/api/transcribe" && request.method === "POST" && boothAccess) {
+      const outLang = url.searchParams.get("lang") || request.headers.get("X-Target-Language") || "es";
+      ctx.waitUntil(notifyLiveStreamStart(env, request.url, boothAccess, tenantId, outLang));
     }
 
     if (request.headers.get("Upgrade") === "websocket" || url.pathname.startsWith("/api/")) {
