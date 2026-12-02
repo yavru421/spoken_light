@@ -128,6 +128,21 @@
       border-color: #f59e0b;
       color: #fde68a;
     }
+    .mini-btn.awake-blocked {
+      border-color: #ef4444;
+      color: #fca5a5;
+    }
+    .wake-banner {
+      display: none;
+      text-align: center;
+      padding: 8px 14px;
+      background: rgba(239, 68, 68, 0.12);
+      border-bottom: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .wake-banner.visible { display: block; }
     .feed {
       flex: 1;
       overflow-y: auto;
@@ -226,6 +241,7 @@
     </header>
 
     <div id="pauseBanner" class="pause-banner">⏸ Translation paused during music or break</div>
+    <div id="wakeBanner" class="wake-banner">🔋 Device blocked screen-awake (often iOS Low Power Mode). Turn off Low Power Mode or increase Auto-Lock in Settings so your screen stays on.</div>
 
     <main id="feed" class="feed">
       <div id="emptyState" class="empty-state">
@@ -415,6 +431,7 @@
     // 1. Native Screen Wake Lock API (with sentinel tracking, release listener, visibilitychange/focus/gesture re-acquire)
     // 2. Zero-dependency silent H.264 playsinline video fallback for iOS Safari / QR in-app WebViews
     const btnKeepAwake = document.getElementById('btnKeepAwake');
+    const wakeBanner = document.getElementById('wakeBanner');
     const BLANK_MP4_B64 =
       'AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMObW9vdgAAAGxtdmhk' +
       'AAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAA' +
@@ -448,32 +465,49 @@
       'My4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRp' +
       'bz0xLjQwIGFxPTE6MS4wMACAAAAADmWIhAV///8PRQABQt+A';
 
+    const supportsNativeWakeLock = Boolean('wakeLock' in navigator && typeof navigator.wakeLock.request === 'function');
     let wantWakeLock = localStorage.getItem('spoken_light_keep_awake') !== '0';
     let wakeLockSentinel = null;
+    let wakeAcquiredAt = 0;
+    let wakeOsBlocked = false; // True when native WakeLock API rejected or OS revoked immediately (e.g. iOS Low Power Mode)
     let fallbackVideoEl = null;
     let fallbackVideoActive = false;
 
     function isKeepAwakeEngaged() {
-      return Boolean((wakeLockSentinel && !wakeLockSentinel.released) || fallbackVideoActive);
+      return Boolean((wakeLockSentinel && !wakeLockSentinel.released) || (!supportsNativeWakeLock && fallbackVideoActive));
     }
 
     function renderAwakeUI() {
       if (!btnKeepAwake) return;
-      btnKeepAwake.classList.remove('active', 'awake-pending');
+      btnKeepAwake.classList.remove('active', 'awake-pending', 'awake-blocked');
+      if (wakeBanner) wakeBanner.classList.toggle('visible', Boolean(wantWakeLock && wakeOsBlocked));
+
       if (!wantWakeLock) {
         btnKeepAwake.textContent = '🌙 Awake Off';
         btnKeepAwake.title = 'Screen auto-lock allowed (tap to keep screen awake)';
         return;
       }
-      if (isKeepAwakeEngaged()) {
+      if (wakeLockSentinel && !wakeLockSentinel.released) {
         btnKeepAwake.classList.add('active');
         btnKeepAwake.textContent = '☀️ Awake';
-        btnKeepAwake.title = wakeLockSentinel ? 'Screen Wake Lock active (tap to disable)' : 'Screen keep-awake active (video fallback)';
-      } else {
-        btnKeepAwake.classList.add('awake-pending');
-        btnKeepAwake.textContent = '☀️ Tap Awake';
-        btnKeepAwake.title = 'Tap once so your phone keeps the screen awake during the service';
+        btnKeepAwake.title = 'Native Screen Wake Lock active (tap to disable)';
+        return;
       }
+      if (wakeOsBlocked) {
+        btnKeepAwake.classList.add('awake-blocked');
+        btnKeepAwake.textContent = '🔋 Low Power';
+        btnKeepAwake.title = 'Device blocked screen-awake (check Low Power Mode). Tap to retry.';
+        return;
+      }
+      if (!supportsNativeWakeLock && fallbackVideoActive) {
+        btnKeepAwake.classList.add('awake-pending');
+        btnKeepAwake.textContent = '☀️ Compat';
+        btnKeepAwake.title = 'Best-effort compatibility mode (older browser lacks native Wake Lock)';
+        return;
+      }
+      btnKeepAwake.classList.add('awake-pending');
+      btnKeepAwake.textContent = '☀️ Tap Awake';
+      btnKeepAwake.title = 'Tap once so your phone keeps the screen awake during the service';
     }
 
     function ensureFallbackVideo() {
@@ -488,7 +522,6 @@
       vid.playsInline = true;
       vid.preload = 'auto';
       vid.src = `data:video/mp4;base64,${BLANK_MP4_B64}`;
-      // Must stay rendered (not display:none) so iOS Safari does not suspend playback
       vid.style.cssText = 'position:fixed;bottom:0;right:0;width:1px;height:1px;opacity:0.001;pointer-events:none;z-index:-1;';
       vid.addEventListener('pause', () => {
         fallbackVideoActive = false;
@@ -511,6 +544,7 @@
     }
 
     async function releaseWakeLock() {
+      wakeOsBlocked = false;
       stopFallbackVideo();
       if (wakeLockSentinel) {
         const s = wakeLockSentinel;
@@ -526,29 +560,47 @@
         return false;
       }
       if (wakeLockSentinel && !wakeLockSentinel.released) {
+        wakeOsBlocked = false;
         renderAwakeUI();
         return true;
       }
-      // Primary: W3C Screen Wake Lock API
-      if ('wakeLock' in navigator && typeof navigator.wakeLock.request === 'function') {
+      // Primary: W3C Screen Wake Lock API (honest OS-level detection; never masked by fake fallback when Low Power Mode rejects)
+      if (supportsNativeWakeLock) {
         try {
           const sentinel = await navigator.wakeLock.request('screen');
           wakeLockSentinel = sentinel;
+          wakeAcquiredAt = Date.now();
+          wakeOsBlocked = false;
           stopFallbackVideo();
           sentinel.addEventListener('release', () => {
             if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
-            renderAwakeUI();
+            const heldMs = Date.now() - wakeAcquiredAt;
             if (wantWakeLock && document.visibilityState === 'visible') {
-              setTimeout(() => { acquireWakeLock(false); }, 300);
+              // If OS immediately revoked the lock while visible (<2s), surface Low Power Mode honestly instead of spinning
+              if (heldMs < 2000) {
+                wakeOsBlocked = true;
+                renderAwakeUI();
+                return;
+              }
+              renderAwakeUI();
+              setTimeout(() => { acquireWakeLock(false); }, 400);
+            } else {
+              renderAwakeUI();
             }
           });
           renderAwakeUI();
           return true;
-        } catch (_) {
+        } catch (err) {
           wakeLockSentinel = null;
+          // Only mark OS-blocked if rejected on a real user gesture (or NotAllowedError under Low Power Mode)
+          if (fromGesture || (err && err.name === 'NotAllowedError')) {
+            wakeOsBlocked = true;
+          }
+          renderAwakeUI();
+          return false;
         }
       }
-      // Fallback: silent playsinline muted loop video (activated cleanly on user gesture)
+      // Best-effort compatibility fallback ONLY for legacy browsers that completely lack navigator.wakeLock
       if (fromGesture || fallbackVideoActive) {
         try {
           const vid = ensureFallbackVideo();
@@ -568,9 +620,11 @@
       btnKeepAwake.addEventListener('click', async () => {
         if (!wantWakeLock) {
           wantWakeLock = true;
+          wakeOsBlocked = false;
           localStorage.setItem('spoken_light_keep_awake', '1');
           await acquireWakeLock(true);
-        } else if (!isKeepAwakeEngaged()) {
+        } else if (!isKeepAwakeEngaged() || wakeOsBlocked) {
+          wakeOsBlocked = false;
           await acquireWakeLock(true);
         } else {
           wantWakeLock = false;

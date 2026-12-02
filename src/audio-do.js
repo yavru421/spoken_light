@@ -567,47 +567,66 @@ const RV60_BOOK_REF_RULES = [
   [/\b(?:revelation|revelaci[oó]n|revelaciones)(?=\s+(?:cap[ií]tulo\s+)?\d)/gi, "Apocalipsis"],
   [/\b(?:libro|el\s+libro)\s+de\s+(?:revelation|revelaci[oó]n|revelaciones|las\s+revelaciones)\b/gi, "el libro de Apocalipsis"],
   // Epistle/Book of James -> Santiago (protect "King James" from becoming "King Santiago")
-  [/(?<!King\s)\b(?:James|Jaime)\b/gi, "Santiago"],
-  [/\b(?:libro|ep[ií]stola|carta)\s+de\s+(?:James|Jaime)\b/gi, (m) => m.replace(/James|Jaime/i, "Santiago")]
+  // Epistle/Book of James -> Santiago ONLY with explicit chapter/verse or book/epistle markers (avoiding personal name collisions)
+  [/\b(?:James|Jaime)(?=\s+(?:cap[ií]tulo\s+)?\d)/gi, "Santiago"],
+  [/\b(?:libro|ep[ií]stola|carta|ap[oó]stol)\s+(?:de\s+)?(?:James|Jaime)\b/gi, (m) => m.replace(/James|Jaime/i, "Santiago")]
 ];
 
+function matchInitialCase(match, replacement) {
+  if (!match) return replacement;
+  return /^[A-ZÁÉÍÓÚÑ]/.test(match)
+    ? replacement.charAt(0).toUpperCase() + replacement.slice(1)
+    : replacement;
+}
+
+// Strict leading word boundaries (\b) guarantee clean Spanish words (recoger, escoger, acoger, encoger) are NEVER touched
 const ES_419_NEUTRAL_GUARDS = [
-  [/\bvosotros\b/g, "ustedes"],
-  [/\bVosotros\b/g, "Ustedes"],
-  [/\bvosotras\b/g, "ustedes"],
-  [/\bVosotras\b/g, "Ustedes"],
-  [/\bvuestro\b/g, "su"],
-  [/\bVuestro\b/g, "Su"],
-  [/\bvuestra\b/g, "su"],
-  [/\bVuestra\b/g, "Su"],
-  [/\bvuestros\b/g, "sus"],
-  [/\bVuestros\b/g, "Sus"],
-  [/\bvuestras\b/g, "sus"],
-  [/\bVuestras\b/g, "Sus"],
-  [/\btomad\b/gi, (m) => /^[A-Z]/.test(m) ? "Tomen" : "tomen"],
-  [/\bmirad\b/gi, (m) => /^[A-Z]/.test(m) ? "Miren" : "miren"],
-  [/\babrid\b/gi, (m) => /^[A-Z]/.test(m) ? "Abran" : "abran"],
-  [/\bescuchad\b/gi, (m) => /^[A-Z]/.test(m) ? "Escuchen" : "escuchen"],
-  [/\borad\b/gi, (m) => /^[A-Z]/.test(m) ? "Oren" : "oren"],
-  [/\bleed\b/gi, (m) => /^[A-Z]/.test(m) ? "Lean" : "lean"],
-  [/\bvenid\b/gi, (m) => /^[A-Z]/.test(m) ? "Vengan" : "vengan"],
-  [/\bhaced\b/gi, (m) => /^[A-Z]/.test(m) ? "Hagan" : "hagan"],
-  [/\bdecid\b/gi, (m) => /^[A-Z]/.test(m) ? "Digan" : "digan"],
-  [/\btened\b/gi, (m) => /^[A-Z]/.test(m) ? "Tengan" : "tengan"],
-  [/\bsois\b/gi, (m) => /^[A-Z]/.test(m) ? "Son" : "son"],
-  [/\best[aá]is\b/gi, (m) => /^[A-Z]/.test(m) ? "Están" : "están"],
-  [/\bten[eé]is\b/gi, (m) => /^[A-Z]/.test(m) ? "Tienen" : "tienen"],
-  [/\bpod[eé]is\b/gi, (m) => /^[A-Z]/.test(m) ? "Pueden" : "pueden"],
-  [/\bsab[eé]is\b/gi, (m) => /^[A-Z]/.test(m) ? "Saben" : "saben"],
-  [/\bquer[eé]is\b/gi, (m) => /^[A-Z]/.test(m) ? "Quieren" : "quieren"],
-  [/\bcoger\b/g, "tomar"],
-  [/\bCoger\b/g, "Tomar"],
-  [/\bcogemos\b/g, "tomamos"],
-  [/\bcoge\b/g, "toma"],
-  [/\bcogen\b/g, "toman"],
-  [/\bcogi[oó]\b/g, "tomó"],
-  [/\bcogiendo\b/g, "tomando"]
+  [/\bvosotros\b/gi, (m) => matchInitialCase(m, "ustedes")],
+  [/\bvosotras\b/gi, (m) => matchInitialCase(m, "ustedes")],
+  [/\bvuestro\b/gi, (m) => matchInitialCase(m, "su")],
+  [/\bvuestra\b/gi, (m) => matchInitialCase(m, "su")],
+  [/\bvuestros\b/gi, (m) => matchInitialCase(m, "sus")],
+  [/\bvuestras\b/gi, (m) => matchInitialCase(m, "sus")],
+  [/\btomad\b/gi, (m) => matchInitialCase(m, "tomen")],
+  [/\bmirad\b/gi, (m) => matchInitialCase(m, "miren")],
+  [/\babrid\b/gi, (m) => matchInitialCase(m, "abran")],
+  [/\bescuchad\b/gi, (m) => matchInitialCase(m, "escuchen")],
+  [/\borad\b/gi, (m) => matchInitialCase(m, "oren")],
+  [/\bleed\b/gi, (m) => matchInitialCase(m, "lean")],
+  [/\bvenid\b/gi, (m) => matchInitialCase(m, "vengan")],
+  [/\bhaced\b/gi, (m) => matchInitialCase(m, "hagan")],
+  [/\bdecid\b/gi, (m) => matchInitialCase(m, "digan")],
+  [/\btened\b/gi, (m) => matchInitialCase(m, "tengan")],
+  [/\bsois\b/gi, (m) => matchInitialCase(m, "son")],
+  [/\best[aá]is\b/gi, (m) => matchInitialCase(m, "están")],
+  [/\bten[eé]is\b/gi, (m) => matchInitialCase(m, "tienen")],
+  [/\bpod[eé]is\b/gi, (m) => matchInitialCase(m, "pueden")],
+  [/\bsab[eé]is\b/gi, (m) => matchInitialCase(m, "saben")],
+  [/\bquer[eé]is\b/gi, (m) => matchInitialCase(m, "quieren")],
+  // Full conjugation coverage for standalone "coger" -> "tomar" (strict \b protects recoger/escoger/acoger/encoger)
+  [/\bcoger(lo|la|los|las|se|nos|te|me)?\b/gi, (m, encl) => matchInitialCase(m, "tomar") + (encl || "")],
+  [/\bcojo\b/gi, (m) => matchInitialCase(m, "tomo")],
+  [/\bcoges\b/gi, (m) => matchInitialCase(m, "tomas")],
+  [/\bcoge\b/gi, (m) => matchInitialCase(m, "toma")],
+  [/\bcogemos\b/gi, (m) => matchInitialCase(m, "tomamos")],
+  [/\bcogen\b/gi, (m) => matchInitialCase(m, "toman")],
+  [/\bcoja\b/gi, (m) => matchInitialCase(m, "tome")],
+  [/\bcojas\b/gi, (m) => matchInitialCase(m, "tomes")],
+  [/\bcojamos\b/gi, (m) => matchInitialCase(m, "tomemos")],
+  [/\bcojan\b/gi, (m) => matchInitialCase(m, "tomen")],
+  [/\bcog[ií]\b/gi, (m) => matchInitialCase(m, "tomé")],
+  [/\bcogiste\b/gi, (m) => matchInitialCase(m, "tomaste")],
+  [/\bcogi[oó]\b/gi, (m) => matchInitialCase(m, "tomó")],
+  [/\bcogimos\b/gi, (m) => matchInitialCase(m, "tomamos")],
+  [/\bcogieron\b/gi, (m) => matchInitialCase(m, "tomaron")],
+  [/\bcogiendo\b/gi, (m) => matchInitialCase(m, "tomando")],
+  [/\bcogido\b/gi, (m) => matchInitialCase(m, "tomado")]
 ];
+
+const PERSONAL_JAMES_PREFIX_PATTERN = /\b(?:king|brother-in-law|brother|uncle|cousin|friend|son|nephew|pastor|deacon|elder|mr\.?|sir|named|called)\s+james\b/i;
+const BIBLICAL_JAMES_CONTEXT_PATTERN = /\b(?:(?:book|epistle|letter|apostle)\s+(?:of\s+)?james|james\s+(?:chapter\s+)?\d|james\s+(?:says|said|tells|told|writes|wrote|teaches|taught|reminds|warns|asks|is\s+going\s+to\s+tell|is\s+telling|is\s+saying|is\s+writing))\b/i;
+const BIBLICAL_ACTS_CONTEXT_PATTERN = /\b(?:(?:book\s+of\s+)?acts\s+(?:chapter\s+)?\d|book\s+of\s+acts)\b/i;
+const BIBLICAL_REVELATION_CONTEXT_PATTERN = /\b(?:(?:book\s+of\s+)?revelation\s+(?:chapter\s+)?\d|book\s+of\s+revelation)\b/i;
 
 function postProcessSpanishTranslation(translatedText, sourceText = "", preset = "general") {
   if (!translatedText) return "";
@@ -619,7 +638,7 @@ function postProcessSpanishTranslation(translatedText, sourceText = "", preset =
     out = out.replace(pattern, replacement);
   }
 
-  // 2. Deterministic 0ms Reina-Valera 1960 (RV60) church post-processor
+  // 2. Deterministic 0ms Reina-Valera 1960 (RV60) church post-processor (context-gated to prevent false positives)
   if (preset === "church") {
     for (const [pattern, replacement] of RV60_BOOK_REF_RULES) {
       out = out.replace(pattern, replacement);
@@ -628,22 +647,25 @@ function postProcessSpanishTranslation(translatedText, sourceText = "", preset =
     const src = String(sourceText || "");
     // Guard common M2M100 literal mistranslations when paired with English biblical source terms
     if (/\bfellowship\b/i.test(src)) {
-      out = out.replace(/\bbecas?\b/gi, (m) => /^[A-Z]/.test(m) ? "Comunión" : "comunión");
+      out = out.replace(/\bbecas?\b/gi, (m) => matchInitialCase(m, "comunión"));
     }
     if (/\bcovenant\b/i.test(src)) {
-      out = out.replace(/\bconvenio(s)?\b/gi, (m, pl) => (/^[A-Z]/.test(m) ? "Pacto" : "pacto") + (pl || ""));
+      out = out.replace(/\bconvenio(s)?\b/gi, (m, pl) => matchInitialCase(m, "pacto") + (pl || ""));
     }
     if (/\brighteousness\b/i.test(src)) {
-      out = out.replace(/\brectitud\b/gi, (m) => /^[A-Z]/.test(m) ? "Justicia" : "justicia");
+      out = out.replace(/\brectitud\b/gi, (m) => matchInitialCase(m, "justicia"));
     }
-    if (/\b(?:book\s+of\s+)?acts\b/i.test(src)) {
+    // Context-gated Book of James -> Santiago (NEVER fires on "my brother-in-law James" or "King James")
+    if (/\bjames\b/i.test(src) && !PERSONAL_JAMES_PREFIX_PATTERN.test(src) && BIBLICAL_JAMES_CONTEXT_PATTERN.test(src)) {
+      out = out.replace(/(?<!King\s)\b(?:James|Jaime)\b/g, "Santiago");
+    }
+    // Context-gated Book of Acts -> Hechos (NEVER fires on "acts of kindness" / "actos de bondad")
+    if (BIBLICAL_ACTS_CONTEXT_PATTERN.test(src)) {
       out = out.replace(/\bActos\b/g, "Hechos");
     }
-    if (/\b(?:book\s+of\s+)?revelation\b/i.test(src)) {
+    // Context-gated Book of Revelation -> Apocalipsis (NEVER fires on "a revelation from God")
+    if (BIBLICAL_REVELATION_CONTEXT_PATTERN.test(src)) {
       out = out.replace(/\b(?:Revelaci[oó]n|Revelaciones)\b/g, "Apocalipsis");
-    }
-    if (/\bepistle\s+of\s+james\b/i.test(src)) {
-      out = out.replace(/\bep[ií]stola\s+de\s+(?:James|Jaime)\b/gi, "epístola de Santiago");
     }
     if (/\bgospel\b/i.test(src)) {
       out = out.replace(/\bel\s+evang[eé]lico\b/gi, "el evangelio");
@@ -657,11 +679,11 @@ function postProcessSpanishTranslation(translatedText, sourceText = "", preset =
 }
 
 function buildEs419SystemPrompt(preset = "general") {
-  const faithfulnessRule = "Translate ONLY the exact words inside <source>...</source> faithfully. If <source> is a partial clause or fragment, translate ONLY that exact fragment—NEVER complete the sentence, NEVER add words not in <source>. Output ONLY the Spanish translation with no XML tags, quotes, or notes.";
+  // Compact prompt (~35 tokens) minimizes TTFT when LLM mode or M2M fallback is invoked
   if (preset === "church") {
-    return `You are a literal real-time church interpreter (English to Neutral Latin American Spanish, es-419). Use "ustedes" (never "vosotros" or "coger"), no regional slang, and Reina-Valera 1960 (RV60) biblical terms (James=Santiago, Acts=Hechos, Revelation=Apocalipsis, fellowship=comunión, covenant=pacto, righteousness=justicia). ${faithfulnessRule}`;
+    return "Translate <source> EN->es-419 (ustedes, RV60: James=Santiago, Acts=Hechos, Revelation=Apocalipsis, fellowship=comunión, covenant=pacto, righteousness=justicia). Literal only; never complete fragments. Output Spanish only.";
   }
-  return `You are a literal real-time interpreter (English to Neutral Latin American Spanish, es-419). Use "ustedes" (never "vosotros" or "coger") and no regional slang. ${faithfulnessRule}`;
+  return "Translate <source> EN->es-419 (neutral Latin American Spanish, ustedes, no vosotros/coger). Literal only; never complete fragments. Output Spanish only.";
 }
 
 function cleanLlmTranslationOutput(raw, sourceText) {
@@ -725,76 +747,47 @@ async function translateCaption(env, text, targetLang, sourceLang = "en", opts =
     return wrap(post || text, engine, fallbackUsed, errorNote);
   };
 
-  // Hybrid Path 1: EN -> ES Final Captions -> Fast Live LLM (Neutral es-419 + RV60)
-  // Hedged M2M100 starts in parallel at +850ms if LLM hasn't returned yet, capping tail latency at ~1.9s instead of 3.5s
-  if (isEnToEs && (mode === "final" || mode === "llm")) {
+  // Explicit opt-in LLM mode (single inference call, compressed prompt — zero double-billing)
+  if (isEnToEs && mode === "llm") {
     let primaryErr = null;
-    let settledPrimary = false;
-    let hedgedM2mPromise = null;
-    let hedgeTimer = null;
-
-    const startHedgedM2m = () => {
-      if (!hedgedM2mPromise) {
-        hedgedM2mPromise = runM2M100Translate(env, text, srcMeta, langMeta, 2600).catch((e) => {
-          console.warn("Hedged M2M100 error:", e?.message || e);
-          return "";
-        });
-      }
-      return hedgedM2mPromise;
-    };
-
     try {
       const userContent = prevSourceText
         ? `<context>${prevSourceText}</context>\n<source>${text}</source>`
         : `<source>${text}</source>`;
-
-      // Launch M2M100 hedge at 850ms so any LLM tail stall gets an instant fallback
-      hedgeTimer = setTimeout(() => {
-        if (!settledPrimary) startHedgedM2m();
-      }, 850);
-
       const res = await Promise.race([
         env.AI.run(customModel, {
           messages: [
             { role: "system", content: buildEs419SystemPrompt(preset) },
             { role: "user", content: userContent }
           ],
-          max_tokens: 160,
+          max_tokens: 140,
           temperature: 0.05
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("LLM_ES419_TIMEOUT")), 1850))
+        new Promise((_, reject) => setTimeout(() => reject(new Error("LLM_ES419_TIMEOUT")), 2200))
       ]);
-      settledPrimary = true;
-      if (hedgeTimer) clearTimeout(hedgeTimer);
       const cleaned = cleanLlmTranslationOutput(extractAiText(res), text);
       if (cleaned) {
         return finalize(cleaned, customModel, false, null);
       }
       primaryErr = `empty_output:${JSON.stringify(res || {}).slice(0, 120)}`;
     } catch (err) {
-      settledPrimary = true;
-      if (hedgeTimer) clearTimeout(hedgeTimer);
       primaryErr = err?.message || String(err);
-      console.warn(`Hybrid LLM EN->ES (${customModel}) failed (${primaryErr}), using hedged M2M100`);
+      console.warn(`Explicit LLM EN->ES (${customModel}) failed (${primaryErr}), falling back to M2M100`);
     }
-
-    // Immediate hedged M2M100 result (already ~1000ms into flight if LLM timed out!)
     try {
-      const m2mOut = await startHedgedM2m();
-      if (m2mOut) {
-        return finalize(m2mOut, "@cf/meta/m2m100-1.2b", true, primaryErr);
-      }
+      const m2mOut = await runM2M100Translate(env, text, srcMeta, langMeta, 2500);
+      if (m2mOut) return finalize(m2mOut, "@cf/meta/m2m100-1.2b", true, primaryErr);
     } catch (err2) {
-      console.warn("M2M100 fallback after LLM failed:", err2?.message || err2);
       return wrap(text, "passthrough", true, `${primaryErr || "llm_fail"} | m2m:${err2?.message || err2}`);
     }
     return wrap(text, "passthrough", true, primaryErr);
   }
 
-  // Hybrid Path 2: Interims (all languages) + Explicit M2M + Non-ES Language Pairs -> Fast M2M100 first
+  // Primary Live Path (Finals + Interims, all languages): Single-call M2M100 + 0ms deterministic RV60/es-419 post-processor
+  // Zero double-billing, ~650-1100ms latency, zero LLM fragment hallucinations; falls back to single-call LLM only if M2M100 fails
   if (langMeta.m2m && srcMeta.m2m) {
     try {
-      const m2mOut = await runM2M100Translate(env, text, srcMeta, langMeta, mode === "interim" ? 2200 : 3500);
+      const m2mOut = await runM2M100Translate(env, text, srcMeta, langMeta, mode === "interim" ? 1800 : 2400);
       if (m2mOut) {
         return finalize(m2mOut, "@cf/meta/m2m100-1.2b", false, null);
       }
@@ -807,24 +800,25 @@ async function translateCaption(env, text, targetLang, sourceLang = "en", opts =
     return wrap(text, "passthrough", true, "m2m_unavailable");
   }
 
-  // General LLM Fallback path for non-M2M or failed M2M requests
-  const llmModels = ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
+  // Single-call LLM Fallback ONLY when M2M100 failed/timed out or language pair is unsupported by M2M100
+  const llmModels = [customModel, "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
   const systemPrompt = isEnToEs
     ? buildEs419SystemPrompt(preset)
     : `You are a real-time live speech translator. Translate the ${srcMeta.name} transcript accurately and naturally into ${langMeta.name}. Output ONLY the translated text—no quotes, no explanations, no prefixes.`;
 
   for (const model of llmModels) {
     try {
+      const userContent = isEnToEs ? `<source>${text}</source>` : text;
       const res = await Promise.race([
         env.AI.run(model, {
           messages: [
             { role: "system", content: systemPrompt },
-            { role: "user", content: text }
+            { role: "user", content: userContent }
           ],
-          max_tokens: 200,
-          temperature: 0.1
+          max_tokens: 160,
+          temperature: 0.05
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("LLM_TRANSLATE_TIMEOUT")), 2800))
+        new Promise((_, reject) => setTimeout(() => reject(new Error("LLM_TRANSLATE_TIMEOUT")), 2200))
       ]);
       const cleaned = cleanLlmTranslationOutput(extractAiText(res), text);
       if (cleaned) {
@@ -894,6 +888,7 @@ const M2M100_USD_PER_TRANSLATION = 0.00002;
 const NEURONS_PER_USD = 1000 / 0.011; // $0.011 per 1,000 Neurons
 const WHISPER_BATCH_IDLE_ROLLOVER_MS = 2 * 60 * 1000;
 const WHISPER_BATCH_FLUSH_INTERVAL_MS = 60 * 1000;
+const NOVA3_METER_FLUSH_INTERVAL_MS = 60 * 1000; // Rolling 60s D1 upsert so isolate evictions/1006 drops never lose spend
 
 function estimateUsageCost(engine, activeAudioSeconds, translatedCaptionsCount = 0) {
   const sec = Math.max(0, Number(activeAudioSeconds) || 0);
@@ -1536,7 +1531,10 @@ export class CaptionDurableObject {
   }
 
   async alarm() {
-    // Flush any pending Whisper Turbo usage batch on alarm wakeup
+    // Flush any active Nova-3 and Whisper Turbo usage batches on alarm wakeup
+    for (const sess of Array.from(this.activeStreamSessions)) {
+      try { if (typeof sess.flushMetrics === "function") sess.flushMetrics("alarm_flush"); } catch (_) {}
+    }
     if (this.whisperMeterBatch) {
       await this.flushWhisperUsageBatch("alarm_flush");
     }
@@ -2691,10 +2689,47 @@ export class CaptionDurableObject {
         ...initialViewerStats.activeLanguages
       ]),
       errorCount: 0,
-      persisted: false
+      lastPersistedAt: 0,
+      finalPersisted: false
+    };
+
+    const persistNova3Metrics = (reason, isFinal = false) => {
+      if (isFinal && sessionMetrics.finalPersisted) return;
+      const shouldLog = sessionMetrics.connectedAt > 0 || sessionMetrics.audioBytesSent > 0 || sessionMetrics.errorCount > 0;
+      if (!shouldLog) return;
+      const now = Date.now();
+      sessionMetrics.lastPersistedAt = now;
+      if (isFinal) sessionMetrics.finalPersisted = true;
+      const pcmSec = sessionMetrics.audioBytesSent / 32000;
+      const wallSec = sessionMetrics.connectedAt > 0
+        ? Math.max(0, (now - sessionMetrics.connectedAt) / 1000)
+        : 0;
+      const activeAudioSec = +(Math.max(pcmSec, wallSec)).toFixed(2);
+      const viewerNow = this.getCurrentViewerStats();
+      const peakViewers = Math.max(sessionMetrics.peakViewers, viewerNow.totalViewers);
+      for (const l of viewerNow.activeLanguages) sessionMetrics.languages.add(l);
+      const avgTranslateMs = sessionMetrics.translateMsCount > 0
+        ? Math.round(sessionMetrics.translateMsSum / sessionMetrics.translateMsCount)
+        : 0;
+      this.state.waitUntil(this.recordUsageLedgerEntry({
+        id: sessionMetrics.id,
+        tenantId: sessionMetrics.tenantId,
+        engine: "nova-3",
+        activeAudioSeconds: activeAudioSec,
+        captionsCount: sessionMetrics.captionsCount,
+        translatedCount: sessionMetrics.translatedCount,
+        peakViewers,
+        languages: Array.from(sessionMetrics.languages),
+        avgTranslateMs,
+        errorCount: sessionMetrics.errorCount,
+        closeReason: reason,
+        startedAt: sessionMetrics.startedAt,
+        endedAt: now
+      }));
     };
 
     const session = {
+      flushMetrics: (reason = "active_stream") => persistNova3Metrics(reason, false),
       close: (reason = "closed") => {
         if (closed) return;
         closed = true;
@@ -2707,40 +2742,7 @@ export class CaptionDurableObject {
           dgWs = null;
         }
         try { server.close(1000, reason); } catch (_) {}
-
-        if (!sessionMetrics.persisted) {
-          sessionMetrics.persisted = true;
-          const endedAt = Date.now();
-          const pcmSec = sessionMetrics.audioBytesSent / 32000;
-          const wallSec = sessionMetrics.connectedAt > 0
-            ? Math.max(0, (endedAt - sessionMetrics.connectedAt) / 1000)
-            : 0;
-          const activeAudioSec = +(Math.max(pcmSec, wallSec)).toFixed(2);
-          const shouldLog = sessionMetrics.connectedAt > 0 || sessionMetrics.audioBytesSent > 0 || sessionMetrics.errorCount > 0;
-          if (shouldLog) {
-            const viewerNow = this.getCurrentViewerStats();
-            const peakViewers = Math.max(sessionMetrics.peakViewers, viewerNow.totalViewers);
-            for (const l of viewerNow.activeLanguages) sessionMetrics.languages.add(l);
-            const avgTranslateMs = sessionMetrics.translateMsCount > 0
-              ? Math.round(sessionMetrics.translateMsSum / sessionMetrics.translateMsCount)
-              : 0;
-            this.state.waitUntil(this.recordUsageLedgerEntry({
-              id: sessionMetrics.id,
-              tenantId: sessionMetrics.tenantId,
-              engine: "nova-3",
-              activeAudioSeconds: activeAudioSec,
-              captionsCount: sessionMetrics.captionsCount,
-              translatedCount: sessionMetrics.translatedCount,
-              peakViewers,
-              languages: Array.from(sessionMetrics.languages),
-              avgTranslateMs,
-              errorCount: sessionMetrics.errorCount,
-              closeReason: reason,
-              startedAt: sessionMetrics.startedAt,
-              endedAt
-            }));
-          }
-        }
+        persistNova3Metrics(reason, true);
       }
     };
     this.activeStreamSessions.add(session);
@@ -2813,6 +2815,18 @@ export class CaptionDurableObject {
           }
           if (now - lastAudioSentAt >= 4500) {
             try { dgWs.send(JSON.stringify({ type: "KeepAlive" })); } catch (_) {}
+          }
+          // 60-second rolling D1 upsert (plus initial checkpoint after 10s) so isolate eviction / 1006 drops never lose spend
+          // and the $2.00 daily Telegram kill-switch evaluates live mid-sermon!
+          if (sessionMetrics.connectedAt > 0) {
+            const elapsedSinceConnect = now - sessionMetrics.connectedAt;
+            const elapsedSinceFlush = sessionMetrics.lastPersistedAt > 0 ? (now - sessionMetrics.lastPersistedAt) : elapsedSinceConnect;
+            if (
+              (sessionMetrics.lastPersistedAt === 0 && elapsedSinceConnect >= 10000) ||
+              (sessionMetrics.lastPersistedAt > 0 && elapsedSinceFlush >= NOVA3_METER_FLUSH_INTERVAL_MS)
+            ) {
+              persistNova3Metrics("active_stream", false);
+            }
           }
         }, 5000);
 

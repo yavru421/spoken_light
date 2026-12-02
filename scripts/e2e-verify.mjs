@@ -354,22 +354,27 @@ async function run() {
       recentCount: (usageRoom.recentSessions || []).length
     };
 
-    // 5c. Empirical EN -> ES A/B Benchmark: M2M100 vs Hybrid Llama 3.1 8B FP8 (es-419 + RV60)
+    // 5c. Empirical EN -> ES Benchmark & Adversarial False-Positive Stress Suite
     const benchSamples = [
       {
         label: "sermon_live_fragment",
         prevSourceText: "Recognized by what a person knows",
-        text: "But James is going to tell us that you can"
+        text: "But James is going to tell us that you can",
+        expectSantiago: true
       },
       {
         label: "sermon_live_james",
         prevSourceText: "Recognized by what a person knows.",
-        text: "But James is going to tell us that you can recognize true faith by how you treat one another."
+        text: "But James is going to tell us that you can recognize true faith by how you treat one another.",
+        expectSantiago: true
       },
       {
         label: "rv60_books",
         prevSourceText: "",
-        text: "Open your Bibles to James 2:1, Acts 4:12, and Revelation 21:4."
+        text: "Open your Bibles to James 2:1, Acts 4:12, and Revelation 21:4.",
+        expectSantiago: true,
+        expectHechos: true,
+        expectApocalipsis: true
       },
       {
         label: "theology_fellowship_covenant",
@@ -380,6 +385,19 @@ async function run() {
         label: "es419_neutral_register",
         prevSourceText: "",
         text: "Grab your Bible today, brothers and sisters, and look at 1 Corinthians 13:4."
+      },
+      {
+        label: "fp_personal_james_and_stems",
+        prevSourceText: "",
+        text: "My brother-in-law James helped us gather the chairs and choose a good spot.",
+        forbidSantiago: true,
+        forbidMangledStems: true
+      },
+      {
+        label: "fp_acts_of_kindness",
+        prevSourceText: "",
+        text: "Small acts of kindness show the love of Christ every day.",
+        forbidHechos: true
       }
     ];
     const comparisons = [];
@@ -408,35 +426,29 @@ async function run() {
           roundTripMs: Date.now() - t0
         };
       };
-      const m2m = await callMt("m2m");
-      const hybrid = await callMt("final");
-      const extraModels = args.includes("--bench-models")
-        ? {
-            eurollm9b: await callMt("llm", "@cf/utter-project/eurollm-9b-it"),
-            granite4Micro: await callMt("llm", "@cf/ibm-granite/granite-4.0-h-micro"),
-            gemma4: await callMt("llm", "@cf/google/gemma-4-26b-a4b-it")
-          }
-        : undefined;
+      const prodFinal = await callMt("final");
+      const optInLlm = args.includes("--bench-models") ? await callMt("llm") : null;
+      const txt = prodFinal.text || "";
       comparisons.push({
         label: sample.label,
         source: sample.text,
-        m2m,
-        hybrid,
-        ...(extraModels ? { extraModels } : {}),
+        prodFinal,
+        ...(optInLlm ? { optInLlm } : {}),
         checks: {
-          notPassthrough: hybrid.engine !== "passthrough",
-          hasSantiagoWhenJames: !/\bJames\b/i.test(sample.text) || /\bSantiago\b/.test(hybrid.text || ""),
-          hasHechosWhenActs: !/\bActs\b/i.test(sample.text) || /\bHechos\b/.test(hybrid.text || ""),
-          hasApocalipsisWhenRev: !/\bRevelation\b/i.test(sample.text) || /\bApocalipsis\b/.test(hybrid.text || ""),
-          noBeca: !/\bbeca(s)?\b/i.test(hybrid.text || ""),
-          noVosotros: !/\b(vosotr[oa]s|vuestr[oa]s?|tomad|mirad|abrid)\b/i.test(hybrid.text || ""),
-          noCoger: !/\bcog(er|e|en|emos|i[oó]|iendo)\b/i.test(hybrid.text || "")
+          singleCallNoFallback: !prodFinal.fallbackUsed && prodFinal.engine === "@cf/meta/m2m100-1.2b",
+          rv60SantiagoOk: sample.expectSantiago ? /\bSantiago\b/.test(txt) : (sample.forbidSantiago ? !/\bSantiago\b/.test(txt) : true),
+          rv60HechosOk: sample.expectHechos ? /\bHechos\b/.test(txt) : (sample.forbidHechos ? !/\bHechos\b/.test(txt) : true),
+          rv60ApocalipsisOk: sample.expectApocalipsis ? /\bApocalipsis\b/.test(txt) : true,
+          noMangledStems: !/\b(retomar|estomar|atomar|entomar)\b/i.test(txt),
+          noBeca: !/\bbeca(s)?\b/i.test(txt),
+          noVosotros: !/\b(vosotr[oa]s|vuestr[oa]s?|tomad|mirad|abrid)\b/i.test(txt),
+          noCoger: !/\bco(g(er|e|es|emos|en|i[oó]|iste|imos|ieron|iendo|ido)|j(o|a|as|amos|an))\b/i.test(txt)
         }
       });
     }
     report.es419Benchmark = {
-      m2mAvgServerMs: Math.round(comparisons.reduce((a, c) => a + (c.m2m.serverLatencyMs || 0), 0) / comparisons.length),
-      hybridAvgServerMs: Math.round(comparisons.reduce((a, c) => a + (c.hybrid.serverLatencyMs || 0), 0) / comparisons.length),
+      prodFinalAvgServerMs: Math.round(comparisons.reduce((a, c) => a + (c.prodFinal.serverLatencyMs || 0), 0) / comparisons.length),
+      prodFinalMaxServerMs: Math.max(...comparisons.map((c) => c.prodFinal.serverLatencyMs || 0)),
       allChecksPassed: comparisons.every((c) => Object.values(c.checks).every(Boolean)),
       comparisons
     };
