@@ -161,6 +161,15 @@
       font-size: calc(1.9rem * var(--font-scale));
       font-weight: 800;
     }
+    .entry.interim {
+      color: #a7f3d0;
+      font-size: calc(1.75rem * var(--font-scale));
+      font-weight: 700;
+      font-style: italic;
+      opacity: 0.92;
+      border-left: 3px solid #10b981;
+      padding-left: 12px;
+    }
     .entry-source {
       margin-top: 4px;
       font-size: calc(0.9rem * var(--font-scale));
@@ -196,8 +205,8 @@
         </div>
       </div>
       <div class="lang-bar">
-        <button type="button" class="lang-pill" data-lang="es">🇪🇸 Español</button>
-        <button type="button" class="lang-pill" data-lang="en">🇺🇸 English</button>
+        <button type="button" class="lang-pill" data-lang="es">Español</button>
+        <button type="button" class="lang-pill" data-lang="en">English</button>
         <select id="langSelect" aria-label="Choose Language">
           <option value="es">Spanish (Español)</option>
           <option value="en">English (Original)</option>
@@ -230,6 +239,7 @@
     let ws = null;
     let pingInterval = null;
     let entries = [];
+    let interimEntry = null;
 
     const feed = document.getElementById('feed');
     const emptyState = document.getElementById('emptyState');
@@ -277,7 +287,9 @@
     }
 
     function renderFeed() {
-      if (entries.length === 0) {
+      if (entries.length === 0 && !interimEntry) {
+        feed.innerHTML = '';
+        feed.appendChild(emptyState);
         emptyState.style.display = 'block';
         return;
       }
@@ -286,7 +298,7 @@
       entries.forEach((item, idx) => {
         const div = document.createElement('div');
         const dist = entries.length - 1 - idx;
-        div.className = 'entry ' + (dist === 0 ? 'latest' : dist === 1 ? 'recent' : 'past');
+        div.className = 'entry ' + (dist === 0 && !interimEntry ? 'latest' : dist <= 1 ? 'recent' : 'past');
         div.textContent = item.text;
         if (showEnglish && item.sourceText && item.sourceText !== item.text) {
           const src = document.createElement('div');
@@ -296,6 +308,18 @@
         }
         fragment.appendChild(div);
       });
+      if (interimEntry && interimEntry.text) {
+        const div = document.createElement('div');
+        div.className = 'entry interim';
+        div.textContent = interimEntry.text + ' …';
+        if (showEnglish && interimEntry.sourceText && interimEntry.sourceText !== interimEntry.text) {
+          const src = document.createElement('div');
+          src.className = 'entry-source';
+          src.textContent = interimEntry.sourceText;
+          div.appendChild(src);
+        }
+        fragment.appendChild(div);
+      }
       feed.innerHTML = '';
       feed.appendChild(fragment);
       feed.scrollTop = feed.scrollHeight;
@@ -303,10 +327,24 @@
 
     function pushEntry(text, sourceText) {
       const clean = (text || '').trim();
-      if (!clean) return;
-      if (entries.length > 0 && entries[entries.length - 1].text === clean) return;
+      interimEntry = null;
+      if (!clean) {
+        renderFeed();
+        return;
+      }
+      if (entries.length > 0 && entries[entries.length - 1].text === clean) {
+        renderFeed();
+        return;
+      }
       entries.push({ text: clean, sourceText: sourceText || '' });
       if (entries.length > 40) entries.shift();
+      renderFeed();
+    }
+
+    function setInterim(text, sourceText) {
+      const clean = (text || '').trim();
+      if (!clean) return;
+      interimEntry = { text: clean, sourceText: (sourceText || '').trim() };
       renderFeed();
     }
 
@@ -326,23 +364,36 @@
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type === 'caption' && data.text) {
+          if (data.type === 'caption_interim' && data.text) {
+            pauseBanner.classList.remove('visible');
+            setStatus('', `Live • ${room.toUpperCase()}`);
+            setInterim(data.text, data.sourceText || '');
+          } else if (data.type === 'caption' && data.text) {
             pauseBanner.classList.remove('visible');
             setStatus('', `Live • ${room.toUpperCase()}`);
             pushEntry(data.text, data.sourceText || '');
-          } else if (data.type === 'mode_change') {
+          } else if (data.type === 'mode_change' || (data.type === 'status' && data.mode)) {
             if (data.mode === 'worship') {
+              interimEntry = null;
               pauseBanner.classList.add('visible');
               setStatus('paused', 'Paused');
             } else {
               pauseBanner.classList.remove('visible');
               setStatus('', `Live • ${room.toUpperCase()}`);
             }
+          } else if (data.type === 'auto_worship') {
+            if (data.isMuted) {
+              interimEntry = null;
+              pauseBanner.classList.add('visible');
+              setStatus('paused', 'Paused (Music)');
+            } else {
+              pauseBanner.classList.remove('visible');
+              setStatus('', `Live • ${room.toUpperCase()}`);
+            }
           } else if (data.type === 'clear') {
             entries = [];
-            feed.innerHTML = '';
-            feed.appendChild(emptyState);
-            emptyState.style.display = 'block';
+            interimEntry = null;
+            renderFeed();
           }
         } catch (_) {}
       };

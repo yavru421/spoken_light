@@ -514,23 +514,23 @@
 
         <div class="lang-grid">
           <button type="button" class="choice-btn lang-quick-btn active" data-lang="es" style="flex:1; min-width:120px;">
-            <span class="choice-title">🇪🇸 Español</span>
+            <span class="choice-title">Español</span>
             <span class="choice-desc">Live Spanish</span>
           </button>
           <button type="button" class="choice-btn lang-quick-btn" data-lang="en" style="flex:1; min-width:120px;">
-            <span class="choice-title">🇺🇸 English</span>
+            <span class="choice-title">English</span>
             <span class="choice-desc">Original Only</span>
           </button>
           <div style="flex:1.2; min-width:170px;">
             <select id="languageSelect" aria-label="Output Language">
-              <option value="es">🇪🇸 Spanish (Español)</option>
-              <option value="en">🇺🇸 English (Original)</option>
-              <option value="fr">🇫🇷 French (Français)</option>
-              <option value="de">🇩🇪 German (Deutsch)</option>
-              <option value="pt">🇧🇷 Portuguese (Português)</option>
-              <option value="zh">🇨🇳 Chinese (中文)</option>
-              <option value="ko">🇰🇷 Korean (한국어)</option>
-              <option value="vi">🇻🇳 Vietnamese (Tiếng Việt)</option>
+              <option value="es">Spanish (Español)</option>
+              <option value="en">English (Original)</option>
+              <option value="fr">French (Français)</option>
+              <option value="de">German (Deutsch)</option>
+              <option value="pt">Portuguese (Português)</option>
+              <option value="zh">Chinese (中文)</option>
+              <option value="ko">Korean (한국어)</option>
+              <option value="vi">Vietnamese (Tiếng Việt)</option>
             </select>
           </div>
           <button type="button" id="copyLangObsBtn" class="btn-action" style="padding:10px 12px; white-space:nowrap;">
@@ -573,6 +573,7 @@
           <div id="adminLineActive" style="color:#ffffff; font-size:1.85rem; font-weight:800; line-height:1.35;">
             <span style="color:#64748b; font-weight:500; font-size:1.05rem; font-style:italic;">Click START above to translate live audio from your soundboard/mic into your selected language.</span>
           </div>
+          <div id="adminLineInterim" style="color:#a7f3d0; font-size:1.45rem; font-weight:700; font-style:italic; line-height:1.35; display:none; border-left:3px solid #10b981; padding-left:10px;"></div>
           <div id="adminSourcePreview" style="color:#6ee7b7; font-size:0.88rem; font-weight:600; opacity:0.88; display:none; border-top:1px solid #1e293b; padding-top:6px; margin-top:2px;"></div>
         </div>
       </div>
@@ -705,10 +706,15 @@
     let isStreaming = false;
     let currentMode = 'sermon';
     let ws = null;
+    let audioWs = null;
+    let audioWsReconnectTimer = null;
+    let useHttpFallback = false;
+    let wsConsecutiveFastCloses = 0;
     let heartbeatInterval = null;
     let audioContext = null;
     let audioStream = null;
     let scriptProcessor = null;
+    let workletNode = null;
     let analyser = null;
     let animFrame = null;
 
@@ -738,6 +744,7 @@
     const adminLineTop = document.getElementById('adminLineTop');
     const adminLineMid = document.getElementById('adminLineMid');
     const adminLineActive = document.getElementById('adminLineActive');
+    const adminLineInterim = document.getElementById('adminLineInterim');
     const adminSourcePreview = document.getElementById('adminSourcePreview');
     const activeLangBadge = document.getElementById('activeLangBadge');
     const languageSelect = document.getElementById('languageSelect');
@@ -789,6 +796,9 @@
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
       }
+      if (audioWs && audioWs.readyState === WebSocket.OPEN) {
+        audioWs.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
+      }
       showToast(`🌐 Output language: ${LANG_LABELS[currentLanguage]}`);
     }
 
@@ -807,6 +817,9 @@
           preset: currentPreset,
           customContext: customContextText
         }));
+      }
+      if (audioWs && audioWs.readyState === WebSocket.OPEN) {
+        audioWs.send(JSON.stringify({ type: 'set_preset', preset: currentPreset }));
       }
     }
     contextPresetSelect.value = currentPreset;
@@ -970,7 +983,23 @@
       }
     }
 
+    function setAdminInterim(text, sourceText = null) {
+      if (!text || !text.trim()) {
+        adminLineInterim.style.display = 'none';
+        adminLineInterim.innerText = '';
+        return;
+      }
+      adminLineInterim.innerText = text.trim() + ' …';
+      adminLineInterim.style.display = 'block';
+      if (sourceText && sourceText.trim() && sourceText.trim() !== text.trim()) {
+        adminSourcePreview.innerText = `EN (live): ${sourceText.trim()}`;
+        adminSourcePreview.style.display = 'block';
+      }
+    }
+
     function pushAdminCaption(text, sourceText = null) {
+      adminLineInterim.style.display = 'none';
+      adminLineInterim.innerText = '';
       if (!text || !text.trim()) return;
       const clean = text.trim();
       const cleanSource = sourceText && sourceText.trim() ? sourceText.trim() : null;
@@ -1048,9 +1077,11 @@
     function connectWebSocket() {
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const openedAt = Date.now();
       ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(activeRoom)}&role=booth`);
 
       ws.onopen = () => {
+        wsConsecutiveFastCloses = 0;
         if (heartbeatInterval) clearInterval(heartbeatInterval);
         heartbeatInterval = setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
@@ -1073,10 +1104,14 @@
             const parts = Object.entries(data.byLanguage || {}).map(([code, count]) => `${count} ${code.toUpperCase()}`);
             const breakdown = parts.length > 0 ? ` (${parts.join(' • ')})` : '';
             viewerStatsLabel.innerHTML = `📺 Connected Overlays / Viewers: <strong style="color:#f8fafc;">${data.totalViewers || 0}</strong><span style="color:#6ee7b7;">${breakdown}</span>`;
+          } else if (data.type === 'caption_interim' && data.text) {
+            setAdminInterim(data.text, data.sourceText || null);
           } else if (data.type === 'caption' && data.text) {
             pushAdminCaption(data.text, data.sourceText || null);
           } else if (data.type === 'clear') {
             adminSentenceStack = [];
+            adminLineInterim.style.display = 'none';
+            adminLineInterim.innerText = '';
             adminSourcePreview.style.display = 'none';
             renderAdminStack();
           } else if (data.type === 'auto_worship') {
@@ -1090,24 +1125,107 @@
         } catch (_) {}
       };
 
-      ws.onclose = () => {
+      ws.onclose = async () => {
         ws = null;
         if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-        setTimeout(connectWebSocket, 2000);
+        if (Date.now() - openedAt < 1500) {
+          wsConsecutiveFastCloses++;
+          if (wsConsecutiveFastCloses >= 2) {
+            try {
+              const s = await fetch('/api/tg-auth/status', { credentials: 'same-origin' }).then(r => r.json());
+              if (!s.authenticated) {
+                if (isStreaming) mainToggleBtn.click();
+                window.location.reload();
+                return;
+              }
+            } catch (_) {}
+          }
+        }
+        setTimeout(connectWebSocket, Math.min(8000, 1500 + wsConsecutiveFastCloses * 1500));
       };
     }
 
-    // Audio Ingest & WAV Chunk Upload Pipeline
+    // Real-Time Audio Ingest: 16kHz Int16 PCM WebSocket Streaming -> Deepgram Nova-3 (with fast HTTP fallback)
+    const TARGET_SAMPLE_RATE = 16000;
+
+    function downsampleTo16kFloat32(input, inRate) {
+      if (!inRate || inRate === TARGET_SAMPLE_RATE) return input;
+      const ratio = inRate / TARGET_SAMPLE_RATE;
+      const outLen = Math.max(1, Math.floor(input.length / ratio));
+      const out = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const idx = i * ratio;
+        const i0 = Math.floor(idx);
+        const i1 = Math.min(i0 + 1, input.length - 1);
+        const frac = idx - i0;
+        out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+      }
+      return out;
+    }
+
+    function float32ToInt16(float32) {
+      const out = new Int16Array(float32.length);
+      for (let i = 0; i < float32.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      return out;
+    }
+
+    function openAudioStreamSocket() {
+      if (!isStreaming || useHttpFallback) return;
+      if (audioWs && (audioWs.readyState === WebSocket.OPEN || audioWs.readyState === WebSocket.CONNECTING)) return;
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const streamUrl = `${protocol}//${location.host}/api/stream?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&preset=${encodeURIComponent(currentPreset)}`;
+      audioWs = new WebSocket(streamUrl);
+      audioWs.binaryType = 'arraybuffer';
+
+      audioWs.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'stream_ready') {
+            micStatus.innerText = 'Mic: Live 16kHz • Nova-3 Real-Time';
+            micStatus.style.color = '#22c55e';
+          } else if (data.type === 'stream_metrics') {
+            const ms = typeof data.translateMs === 'number' ? `${data.translateMs}ms MT` : 'live';
+            micStatus.innerText = `Mic: Live 16kHz • Nova-3 (${ms})`;
+            micStatus.style.color = '#22c55e';
+          } else if (data.type === 'stream_error' && data.fallback) {
+            console.warn('[Audio] Nova-3 stream unavailable, switching to fast HTTP fallback:', data.error);
+            useHttpFallback = true;
+            micStatus.innerText = 'Mic: Live 16kHz • Whisper Fallback';
+            micStatus.style.color = '#f59e0b';
+            showToast('⚡ Switched to Whisper fast-chunk fallback', '#d97706');
+          }
+        } catch (_) {}
+      };
+
+      audioWs.onclose = () => {
+        audioWs = null;
+        if (isStreaming && !useHttpFallback) {
+          micStatus.innerText = 'Mic: Reconnecting Nova-3 stream...';
+          micStatus.style.color = '#f59e0b';
+          if (audioWsReconnectTimer) clearTimeout(audioWsReconnectTimer);
+          audioWsReconnectTimer = setTimeout(openAudioStreamSocket, 1000);
+        }
+      };
+
+      audioWs.onerror = () => {
+        try { if (audioWs) audioWs.close(); } catch (_) {}
+      };
+    }
+
     mainToggleBtn.addEventListener('click', async () => {
       if (!isStreaming) {
         try {
+          useHttpFallback = false;
           connectWebSocket();
           const deviceId = audioSelect.value;
           audioStream = await navigator.mediaDevices.getUserMedia({
             audio: {
               deviceId: deviceId ? { exact: deviceId } : undefined,
               channelCount: 1,
-              sampleRate: 16000,
+              sampleRate: TARGET_SAMPLE_RATE,
               echoCancellation: false,
               noiseSuppression: false,
               autoGainControl: true
@@ -1115,34 +1233,32 @@
           });
           populateAudioDevices();
 
-          audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+          audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: TARGET_SAMPLE_RATE });
+          const actualSampleRate = audioContext.sampleRate || TARGET_SAMPLE_RATE;
           const source = audioContext.createMediaStreamSource(audioStream);
           analyser = audioContext.createAnalyser();
           analyser.fftSize = 256;
           source.connect(analyser);
 
-          scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
-          source.connect(scriptProcessor);
-          const silentSink = audioContext.createGain();
-          silentSink.gain.value = 0;
-          scriptProcessor.connect(silentSink);
-          silentSink.connect(audioContext.destination);
+          // Real-time 100ms PCM accumulator (1600 samples @ 16kHz = 3200 bytes/frame)
+          const STREAM_FRAME_SAMPLES = 1600;
+          let streamPcmBuf = [];
 
-          const SAMPLE_RATE = 16000;
+          // Fast HTTP fallback parameters (only used if Nova-3 WS fails)
           const RMS_THRESHOLD = 0.008;
           const PEAK_THRESHOLD = 0.035;
-          const PAUSE_DEBOUNCE_MS = 600;
-          const MAX_BATCH_DURATION_SEC = 3.0;
-          const MIN_SPEECH_DURATION_SEC = 0.75;
-          const PRE_ROLL_SAMPLES = Math.floor(SAMPLE_RATE * 0.20);
-          const MAX_UPLOAD_QUEUE = 2;
-          const UPLOAD_TIMEOUT_MS = 8500;
+          const PAUSE_DEBOUNCE_MS = 350;
+          const MAX_BATCH_DURATION_SEC = 1.6;
+          const MIN_SPEECH_DURATION_SEC = 0.5;
+          const PRE_ROLL_SAMPLES = Math.floor(TARGET_SAMPLE_RATE * 0.15);
+          const MAX_UPLOAD_QUEUE = 3;
+          const UPLOAD_TIMEOUT_MS = 7500;
 
           let speechBuffer = [];
           let preRollBuffer = [];
           let silenceTimer = null;
           let uploadQueue = [];
-          let isUploading = false;
+          let activeUploads = 0;
 
           function writeWavString(view, offset, str) {
             for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
@@ -1158,8 +1274,8 @@
             view.setUint32(16, 16, true);
             view.setUint16(20, 1, true);
             view.setUint16(22, 1, true);
-            view.setUint32(24, SAMPLE_RATE, true);
-            view.setUint32(28, SAMPLE_RATE * 2, true);
+            view.setUint32(24, TARGET_SAMPLE_RATE, true);
+            view.setUint32(28, TARGET_SAMPLE_RATE * 2, true);
             view.setUint16(32, 2, true);
             view.setUint16(34, 16, true);
             writeWavString(view, 36, 'data');
@@ -1173,56 +1289,58 @@
           }
 
           async function processUploadQueue() {
-            if (isUploading || uploadQueue.length === 0) return;
-            isUploading = true;
-            while (uploadQueue.length > 0) {
+            while (activeUploads < 2 && uploadQueue.length > 0) {
               if (!isStreaming || currentMode === 'worship') {
                 uploadQueue = [];
                 break;
               }
+              activeUploads++;
               const wavBlob = uploadQueue.shift();
-              const controller = new AbortController();
-              const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
-              try {
-                const recentHistory = (englishHistory.slice(-3).join(' ') || '').slice(-250);
-                const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
-                const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
+              (async () => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+                try {
+                  const recentHistory = (englishHistory.slice(-3).join(' ') || '').slice(-250);
+                  const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
+                  const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
 
-                const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`, {
-                  method: 'POST',
-                  credentials: 'same-origin',
-                  signal: controller.signal,
-                  headers: {
-                    'Content-Type': 'audio/wav',
-                    'X-Context-Continuity': b64Context,
-                    'X-Target-Language': currentLanguage,
-                    'X-Context-Preset': currentPreset,
-                    'X-Custom-Context': b64Custom
-                  },
-                  body: wavBlob
-                });
-                if (res.status === 401 || res.status === 503) {
-                  if (isStreaming) mainToggleBtn.click();
-                  window.location.reload();
-                  break;
-                }
-                if (res.ok) {
-                  const data = await res.json();
-                  if (data.ok && data.text) {
-                    pushAdminCaption(data.text, data.sourceText || null);
+                  const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    signal: controller.signal,
+                    headers: {
+                      'Content-Type': 'audio/wav',
+                      'X-Context-Continuity': b64Context,
+                      'X-Target-Language': currentLanguage,
+                      'X-Context-Preset': currentPreset,
+                      'X-Custom-Context': b64Custom
+                    },
+                    body: wavBlob
+                  });
+                  if (res.status === 401 || res.status === 503) {
+                    if (isStreaming) mainToggleBtn.click();
+                    window.location.reload();
+                    return;
                   }
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data.ok && data.text) {
+                      pushAdminCaption(data.text, data.sourceText || null);
+                    }
+                  }
+                } catch (err) {
+                  console.warn('[Audio] Fallback upload error:', err);
+                } finally {
+                  clearTimeout(timer);
+                  activeUploads--;
+                  if (uploadQueue.length > 0) processUploadQueue();
                 }
-              } catch (err) {
-                console.warn('[Audio] Upload chunk error:', err);
-              } finally {
-                clearTimeout(timer);
-              }
+              })();
             }
-            isUploading = false;
           }
 
           function flushSpeechChunk() {
-            if (speechBuffer.length < SAMPLE_RATE * MIN_SPEECH_DURATION_SEC) {
+            if (speechBuffer.length < TARGET_SAMPLE_RATE * MIN_SPEECH_DURATION_SEC) {
               speechBuffer = [];
               if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               return;
@@ -1230,30 +1348,45 @@
             const samples = Float32Array.from(speechBuffer);
             speechBuffer = [];
             if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-            if (uploadQueue.length >= MAX_UPLOAD_QUEUE) {
-              uploadQueue.shift();
-            }
+            if (uploadQueue.length >= MAX_UPLOAD_QUEUE) uploadQueue.shift();
             uploadQueue.push(encodeWAV(samples));
             processUploadQueue();
           }
 
-          scriptProcessor.onaudioprocess = (e) => {
+          function handleAudioFloatFrame(rawInput) {
             if (!isStreaming || currentMode === 'worship') {
+              streamPcmBuf = [];
               speechBuffer = [];
               preRollBuffer = [];
               uploadQueue = [];
               if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
               return;
             }
-            const inputData = e.inputBuffer.getChannelData(0);
+
+            const pcm16k = downsampleTo16kFloat32(rawInput, actualSampleRate);
+
+            // Primary path: True real-time 100ms PCM WebSocket streaming to Deepgram Nova-3
+            if (!useHttpFallback) {
+              for (let i = 0; i < pcm16k.length; i++) streamPcmBuf.push(pcm16k[i]);
+              while (streamPcmBuf.length >= STREAM_FRAME_SAMPLES) {
+                const frameFloat = streamPcmBuf.splice(0, STREAM_FRAME_SAMPLES);
+                if (audioWs && audioWs.readyState === WebSocket.OPEN) {
+                  const int16 = float32ToInt16(frameFloat);
+                  audioWs.send(int16.buffer);
+                }
+              }
+              return;
+            }
+
+            // Fallback path: fast parallelized HTTP WAV chunks
             let sum = 0;
             let peak = 0;
-            for (let i = 0; i < inputData.length; i++) {
-              const val = inputData[i];
+            for (let i = 0; i < pcm16k.length; i++) {
+              const val = pcm16k[i];
               sum += val * val;
               if (Math.abs(val) > peak) peak = Math.abs(val);
             }
-            const rms = Math.sqrt(sum / inputData.length);
+            const rms = Math.sqrt(sum / pcm16k.length);
             const isSpeaking = rms > RMS_THRESHOLD || peak > PEAK_THRESHOLD;
 
             if (isSpeaking) {
@@ -1262,23 +1395,60 @@
                 speechBuffer.push(...preRollBuffer);
                 preRollBuffer = [];
               }
-              speechBuffer.push(...inputData);
-              if (speechBuffer.length / SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) {
+              for (let i = 0; i < pcm16k.length; i++) speechBuffer.push(pcm16k[i]);
+              if (speechBuffer.length / TARGET_SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) {
                 flushSpeechChunk();
               }
             } else {
-              preRollBuffer.push(...inputData);
+              for (let i = 0; i < pcm16k.length; i++) preRollBuffer.push(pcm16k[i]);
               if (preRollBuffer.length > PRE_ROLL_SAMPLES) {
                 preRollBuffer.splice(0, preRollBuffer.length - PRE_ROLL_SAMPLES);
               }
               if (speechBuffer.length > 0) {
-                speechBuffer.push(...inputData);
+                for (let i = 0; i < pcm16k.length; i++) speechBuffer.push(pcm16k[i]);
                 if (!silenceTimer) {
                   silenceTimer = setTimeout(flushSpeechChunk, PAUSE_DEBOUNCE_MS);
                 }
               }
             }
-          };
+          }
+
+          // Prefer off-main-thread AudioWorklet; fall back to ScriptProcessor if unsupported
+          const silentSink = audioContext.createGain();
+          silentSink.gain.value = 0;
+          let attachedWorklet = false;
+          if (audioContext.audioWorklet && typeof Blob !== 'undefined') {
+            try {
+              const workletCode = `
+                class PCMForwarder extends AudioWorkletProcessor {
+                  process(inputs) {
+                    const ch = inputs[0] && inputs[0][0];
+                    if (ch && ch.length) this.port.postMessage(new Float32Array(ch));
+                    return true;
+                  }
+                }
+                registerProcessor('sl-pcm-forwarder', PCMForwarder);
+              `;
+              const workletBlobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+              await audioContext.audioWorklet.addModule(workletBlobUrl);
+              URL.revokeObjectURL(workletBlobUrl);
+              workletNode = new AudioWorkletNode(audioContext, 'sl-pcm-forwarder');
+              workletNode.port.onmessage = (ev) => handleAudioFloatFrame(ev.data);
+              source.connect(workletNode);
+              workletNode.connect(silentSink);
+              silentSink.connect(audioContext.destination);
+              attachedWorklet = true;
+            } catch (wErr) {
+              console.warn('[Audio] AudioWorklet fallback to ScriptProcessor:', wErr);
+            }
+          }
+          if (!attachedWorklet) {
+            scriptProcessor = audioContext.createScriptProcessor(2048, 1, 1);
+            scriptProcessor.onaudioprocess = (e) => handleAudioFloatFrame(e.inputBuffer.getChannelData(0));
+            source.connect(scriptProcessor);
+            scriptProcessor.connect(silentSink);
+            silentSink.connect(audioContext.destination);
+          }
 
           const pcmData = new Uint8Array(analyser.frequencyBinCount);
           function drawVU() {
@@ -1295,18 +1465,28 @@
           isStreaming = true;
           mainToggleBtn.classList.add('running');
           mainToggleBtn.innerText = '⏹ STOP LIVE TRANSLATION';
-          micStatus.innerText = 'Mic: Live 16kHz';
-          micStatus.style.color = '#22c55e';
+          micStatus.innerText = 'Mic: Connecting Nova-3 Stream...';
+          micStatus.style.color = '#60a5fa';
+          openAudioStreamSocket();
         } catch (err) {
           alert('Error opening audio input: ' + err.message);
         }
       } else {
         isStreaming = false;
+        if (audioWsReconnectTimer) { clearTimeout(audioWsReconnectTimer); audioWsReconnectTimer = null; }
+        if (audioWs) {
+          try { audioWs.send(JSON.stringify({ type: 'stop' })); } catch (_) {}
+          try { audioWs.close(); } catch (_) {}
+          audioWs = null;
+        }
         if (animFrame) cancelAnimationFrame(animFrame);
-        if (scriptProcessor) scriptProcessor.disconnect();
+        if (workletNode) { try { workletNode.disconnect(); } catch (_) {} workletNode = null; }
+        if (scriptProcessor) { try { scriptProcessor.disconnect(); } catch (_) {} scriptProcessor = null; }
         if (audioStream) audioStream.getTracks().forEach(t => t.stop());
         if (audioContext) audioContext.close();
         vuFill.style.width = '0%';
+        adminLineInterim.style.display = 'none';
+        adminLineInterim.innerText = '';
         mainToggleBtn.classList.remove('running');
         mainToggleBtn.innerText = '▶ START LIVE TRANSLATION';
         micStatus.innerText = 'Mic: Inactive';
@@ -1372,12 +1552,16 @@
             boothWaitingState.style.display = 'none';
             boothRequestForm.style.display = 'flex';
             showErr('Spoken Light is currently locked by the administrator.');
-          } else if (data.status === 'expired' || res.status === 404) {
+          } else if (data.status === 'expired' || data.status === 'claimed' || res.status === 403 || res.status === 404) {
             clearInterval(pollTimer); pollTimer = null;
             localStorage.removeItem('sl_pending_req');
+            try {
+              const st = await fetch('/api/tg-auth/status', { credentials: 'same-origin' }).then(r => r.json());
+              if (st.authenticated) { enterBooth(); return; }
+            } catch (_) {}
             boothWaitingState.style.display = 'none';
             boothRequestForm.style.display = 'flex';
-            showErr('Request expired. Click Request Approval again.');
+            showErr(res.status === 403 ? 'Approval already claimed or expired. Click Request Approval again.' : 'Request expired. Click Request Approval again.');
           }
         } catch (_) {}
       }, 2000);

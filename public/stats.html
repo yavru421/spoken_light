@@ -118,109 +118,67 @@
       <p class="subtitle">Durable Object Telemetry & Usage Logs</p>
     </div>
     <div style="display:flex; gap:10px;">
-      <a href="/" class="btn">Control Panel</a>
-      <a href="/about.html" class="btn">About</a>
+      <a href="/" class="btn">Home</a>
+      <a href="/booth?room=calvary" class="btn">Sound Booth</a>
+      <a href="/about" class="btn">About</a>
     </div>
   </header>
 
   <main>
     <div class="card grid-3">
       <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Total DO Instantiations</div>
-        <div id="statStarts" class="metric-val">--</div>
+        <div style="color:var(--muted); font-size:0.85rem;">Active WebSockets</div>
+        <div id="statActiveWs" class="metric-val">--</div>
       </div>
       <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Total HTTP / WS Requests</div>
-        <div id="statRequests" class="metric-val">--</div>
+        <div style="color:var(--muted); font-size:0.85rem;">Streaming STT Engine</div>
+        <div id="statEngine" class="metric-val" style="font-size:1.35rem;">--</div>
       </div>
       <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Workers AI Whisper Flushes</div>
-        <div id="statFlushes" class="metric-val">--</div>
+        <div style="color:var(--muted); font-size:0.85rem;">Last Translate Latency</div>
+        <div id="statLatency" class="metric-val">--</div>
       </div>
     </div>
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h2 style="font-size:1.1rem; margin:0;">Active System Status</h2>
-        <div style="display:flex; gap:8px;">
-          <button id="exportBtn" class="btn" style="padding:6px 12px; font-size:0.8rem; background:var(--accent);">Export Transcript (.txt)</button>
-          <button id="refreshBtn" class="btn" style="padding:6px 12px; font-size:0.8rem;">Refresh Logs</button>
-        </div>
+        <h2 style="font-size:1.1rem; margin:0;">Active Room Status</h2>
+        <button id="refreshBtn" class="btn" style="padding:6px 12px; font-size:0.8rem;">Refresh</button>
       </div>
-      <div style="font-size:0.9rem; line-height:1.6; color:#d1d5db;">
-        <div><strong>Last DO Cold Start:</strong> <span id="statLastStarted">--</span></div>
-        <div><strong>Active Live WebSockets:</strong> <span id="statActiveWs">--</span></div>
+      <div style="font-size:0.9rem; line-height:1.7; color:#d1d5db;">
+        <div><strong>Room / Tenant:</strong> <span id="statTenant">--</span></div>
+        <div><strong>Broadcast Mode:</strong> <span id="statMode">--</span></div>
+        <div><strong>Languages:</strong> <span id="statLangs">--</span></div>
+        <div><strong>Active Audio Streams:</strong> <span id="statStreams">--</span></div>
+        <div><strong>Archive Recording:</strong> <span id="statRecording">--</span></div>
       </div>
-    </div>
-
-    <div class="card">
-      <h2 style="font-size:1.1rem; margin-top:0;">Recent Live Transcriptions Log</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>Transcribed Caption Text</th>
-          </tr>
-        </thead>
-        <tbody id="captionLogTable">
-          <tr><td colspan="2" style="color:var(--muted);">Loading telemetry logs...</td></tr>
-        </tbody>
-      </table>
     </div>
   </main>
 
   <script>
-    let currentCaptions = [];
+    const room = (new URLSearchParams(window.location.search).get('room') || 'calvary').toLowerCase();
 
     async function loadStats() {
       try {
-        const res = await fetch('/api/stats');
+        const res = await fetch(`/api/stats?room=${encodeURIComponent(room)}`);
         const data = await res.json();
 
-        document.getElementById('statStarts').innerText = data.totalStarts || 0;
-        document.getElementById('statRequests').innerText = data.totalRequests || 0;
-        document.getElementById('statFlushes').innerText = data.totalAiFlushes || 0;
-        document.getElementById('statLastStarted').innerText = data.lastStartedAt ? new Date(data.lastStartedAt).toLocaleString() : 'N/A';
-        document.getElementById('statActiveWs').innerText = data.activeWebSockets || 0;
-
-        currentCaptions = data.recentCaptions || [];
-        const tableBody = document.getElementById('captionLogTable');
-        tableBody.innerHTML = '';
-        if (currentCaptions.length > 0) {
-          currentCaptions.forEach(c => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-              <td style="white-space:nowrap; color:var(--muted); font-size:0.8rem;">${new Date(c.timestamp).toLocaleTimeString()}</td>
-              <td>${c.text}</td>
-            `;
-            tableBody.appendChild(tr);
-          });
-        } else {
-          tableBody.innerHTML = `<tr><td colspan="2" style="color:var(--muted);">No transcriptions recorded in persistent state yet.</td></tr>`;
-        }
+        document.getElementById('statActiveWs').innerText = data.activeSockets ?? 0;
+        document.getElementById('statEngine').innerText = (data.sttEngine || 'idle').toUpperCase();
+        document.getElementById('statLatency').innerText = data.lastTranslateMs ? `${data.lastTranslateMs}ms` : '--';
+        document.getElementById('statTenant').innerText = data.tenantId || room;
+        document.getElementById('statMode').innerText = (data.mode || 'sermon').toUpperCase();
+        document.getElementById('statLangs').innerText = `${(data.sourceLanguage || 'en').toUpperCase()} -> ${(data.targetLanguage || 'es').toUpperCase()}`;
+        document.getElementById('statStreams').innerText = data.activeAudioStreams ?? 0;
+        document.getElementById('statRecording').innerText = data.isRecording ? `Recording (${data.currentSermonId})` : 'Off';
       } catch (e) {
         console.error('Failed to fetch telemetry stats:', e);
       }
     }
 
-    document.getElementById('exportBtn').addEventListener('click', () => {
-      if (!currentCaptions || currentCaptions.length === 0) {
-        alert('No captions recorded to export.');
-        return;
-      }
-      const text = currentCaptions.map(c => `[${new Date(c.timestamp).toLocaleTimeString()}] ${c.text}`).join('\n\n');
-      const blob = new Blob([text], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Calvary_Baptist_Sermon_Transcript_${new Date().toISOString().slice(0, 10)}.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
     document.getElementById('refreshBtn').addEventListener('click', loadStats);
     loadStats();
-    setInterval(loadStats, 5000);
+    setInterval(loadStats, 3000);
   </script>
 </body>
 </html>

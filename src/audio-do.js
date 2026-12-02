@@ -358,6 +358,18 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+function cleanTranslationStutter(text) {
+  if (!text) return "";
+  let out = String(text).trim();
+  // Collapse M2M100 conversational filler stutters (e.g. "Creo que creo que..." -> "Creo que...")
+  out = out.replace(/\b(\p{L}+(?:\s+\p{L}+){0,2})\s+\1\b/giu, "$1");
+  out = out.replace(/\s+/g, " ").trim();
+  if (out.length > 0 && text.charAt(0) === text.charAt(0).toUpperCase()) {
+    out = out.charAt(0).toUpperCase() + out.slice(1);
+  }
+  return out;
+}
+
 async function translateCaption(env, text, targetLang, sourceLang = "en") {
   const langCode = normalizeLanguage(targetLang);
   const srcCode = sourceLang === "auto" ? "en" : normalizeLanguage(sourceLang);
@@ -377,7 +389,7 @@ async function translateCaption(env, text, targetLang, sourceLang = "en") {
         }),
         new Promise((_, reject) => setTimeout(() => reject(new Error("M2M_TIMEOUT")), 3500))
       ]);
-      const translated = extractAiText(m2mRes);
+      const translated = cleanTranslationStutter(extractAiText(m2mRes));
       if (translated && translated.length > 0) {
         return translated;
       }
@@ -587,6 +599,13 @@ export class CaptionDurableObject {
     this.targetLanguage = "es";
     this.contextPreset = "general";
     this.customContext = "";
+    this.activeStreamSessions = new Set();
+    this.activeSttEngine = "idle";
+    this.interimSeq = 0;
+    this.lastInterimText = "";
+    this.lastInterimTranslatedAt = 0;
+    this.lastTranslateMs = 0;
+    this.totalStreamChunks = 0;
 
     this.state.blockConcurrencyWhile(async () => {
       try {
@@ -732,6 +751,11 @@ export class CaptionDurableObject {
       this.tenantId = reqTenant.trim().toLowerCase();
     }
 
+    // Real-Time Streaming Audio Ingest WebSocket -> Cloudflare Workers AI @cf/deepgram/nova-3
+    if (url.pathname === "/api/stream" && request.headers.get("Upgrade") === "websocket") {
+      return this.handleRealtimeAudioStream(request, url);
+    }
+
     if (request.headers.get("Upgrade") === "websocket") {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -750,6 +774,7 @@ export class CaptionDurableObject {
         text: "Connected to Spoken Light Live Translator",
         tenantId: this.tenantId,
         mode: this.currentMode,
+        sttEngine: this.activeSttEngine,
         isRecording: this.isRecordingArchive,
         sermonId: this.currentSermonId,
         currentChapter: this.currentChapterTitle,
@@ -771,6 +796,9 @@ export class CaptionDurableObject {
       return new Response(JSON.stringify({
         tenantId: this.tenantId,
         mode: this.currentMode,
+        sttEngine: this.activeSttEngine,
+        activeAudioStreams: this.activeStreamSessions.size,
+        lastTranslateMs: this.lastTranslateMs,
         sourceLanguage: this.sourceLanguage,
         targetLanguage: this.targetLanguage,
         activeSockets: sockets,
@@ -887,54 +915,6 @@ export class CaptionDurableObject {
       return new Response(JSON.stringify({ success: true, sermonId, status: "queued" }), {
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
       });
-    }
-
-    if (url.pathname === "/api/auth/login" && request.method === "POST") {
-      if (!this.tablesEnsured) {
-        await ensureTables(this.env.DB);
-        this.tablesEnsured = true;
-      }
-      try {
-        const body = await request.json();
-        const username = body.username ? body.username.trim() : "";
-        const password = body.password ? body.password.trim() : "";
-        const tenant = body.tenant_id ? body.tenant_id.trim() : (this.tenantId || "calvary");
-
-        let valid = false;
-        let role = "operator";
-
-        if (username === "booth" && (password === "calvary" || password === "church123")) {
-          valid = true;
-        } else {
-          const user = await this.env.DB.prepare("SELECT username, tenant_id, password_hash, role FROM booth_users WHERE username = ? AND (tenant_id = ? OR tenant_id = 'calvary')")
-            .bind(username, tenant).first();
-          if (user && user.password_hash === password) {
-            valid = true;
-            role = user.role;
-          }
-        }
-
-        if (!valid) {
-          return new Response(JSON.stringify({ success: false, error: "Invalid username or password" }), {
-            status: 401,
-            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-          });
-        }
-
-        const token = "booth_" + btoa(`${tenant}:${username}:${Date.now()}`);
-        return new Response(JSON.stringify({
-          success: true,
-          token,
-          user: { username, role, tenantId: tenant }
-        }), {
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      } catch (e) {
-        return new Response(JSON.stringify({ success: false, error: e.message }), {
-          status: 400,
-          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
-        });
-      }
     }
 
     if (url.pathname === "/api/tenants" && request.method === "GET") {
@@ -1412,6 +1392,9 @@ export class CaptionDurableObject {
     if (url.pathname === "/internal/force-stop" && request.method === "POST") {
       this.audioChunks = [];
       this.lastTranscription = "";
+      this.lastInterimText = "";
+      this.interimSeq++;
+      this.closeAllAudioStreams("remote_kill");
       this.broadcast({ type: "clear", reason: "remote_kill" });
       this.broadcast({ type: "force_stop" });
       return new Response(JSON.stringify({ ok: true }), {
@@ -1435,6 +1418,387 @@ export class CaptionDurableObject {
     }
 
     return new Response("Spoken Light Edge DO", { status: 200 });
+  }
+
+  closeAllAudioStreams(reason = "stopped") {
+    for (const sess of Array.from(this.activeStreamSessions)) {
+      try { sess.close(reason); } catch (_) {}
+    }
+    this.activeStreamSessions.clear();
+    this.activeSttEngine = "idle";
+  }
+
+  async openNova3WebSocket(sourceLang) {
+    const langCode = sourceLang && sourceLang !== "auto" ? normalizeLanguage(sourceLang) : "multi";
+    const fullOpts = {
+      encoding: "linear16",
+      sample_rate: 16000,
+      channels: 1,
+      interim_results: true,
+      smart_format: true,
+      punctuate: true,
+      endpointing: 300,
+      language: langCode
+    };
+    try {
+      const res = await this.env.AI.run("@cf/deepgram/nova-3", fullOpts, { websocket: true });
+      if (res && res.webSocket) return res.webSocket;
+    } catch (err) {
+      console.warn("Nova-3 full options rejected, retrying minimal params:", err?.message || err);
+    }
+    // Minimal fallback parameter set guaranteed by Workers AI Nova-3 schema
+    const minOpts = {
+      encoding: "linear16",
+      sample_rate: 16000,
+      interim_results: true
+    };
+    const res2 = await this.env.AI.run("@cf/deepgram/nova-3", minOpts, { websocket: true });
+    if (!res2 || !res2.webSocket) {
+      throw new Error("Workers AI Nova-3 did not return a WebSocket");
+    }
+    return res2.webSocket;
+  }
+
+  async handleRealtimeAudioStream(request, url) {
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    server.accept();
+
+    const reqSource = url.searchParams.get("sourceLang");
+    const reqTarget = url.searchParams.get("lang");
+    const reqPreset = url.searchParams.get("preset");
+    if (reqSource) {
+      this.sourceLanguage = reqSource.trim().toLowerCase() === "auto" ? "auto" : normalizeLanguage(reqSource);
+    }
+    if (reqTarget) {
+      this.targetLanguage = normalizeLanguage(reqTarget);
+    }
+    if (reqPreset) {
+      this.contextPreset = normalizeContextPreset(reqPreset);
+    }
+
+    let dgWs = null;
+    let keepAliveTimer = null;
+    let closed = false;
+    let lastAudioSentAt = Date.now();
+    const pendingAudioFrames = [];
+
+    const session = {
+      close: (reason = "closed") => {
+        if (closed) return;
+        closed = true;
+        if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+        this.activeStreamSessions.delete(session);
+        if (this.activeStreamSessions.size === 0) this.activeSttEngine = "idle";
+        if (dgWs) {
+          try { dgWs.send(JSON.stringify({ type: "CloseStream" })); } catch (_) {}
+          try { dgWs.close(1000, reason); } catch (_) {}
+          dgWs = null;
+        }
+        try { server.close(1000, reason); } catch (_) {}
+      }
+    };
+    this.activeStreamSessions.add(session);
+
+    const safeSendClient = (obj) => {
+      if (closed) return;
+      try { server.send(JSON.stringify(obj)); } catch (_) {}
+    };
+
+    // Connect upstream Deepgram Nova-3 WebSocket on Cloudflare Edge
+    const connectUpstream = async () => {
+      try {
+        if (!this.env.AI) throw new Error("Workers AI binding unavailable");
+        dgWs = await this.openNova3WebSocket(this.sourceLanguage);
+        dgWs.accept();
+        this.activeSttEngine = "nova-3-stream";
+
+        // Flush any early PCM frames buffered during WS handshake
+        while (pendingAudioFrames.length > 0 && dgWs && !closed) {
+          const frame = pendingAudioFrames.shift();
+          try { dgWs.send(frame); } catch (_) {}
+        }
+
+        safeSendClient({
+          type: "stream_ready",
+          engine: "nova-3",
+          sampleRate: 16000,
+          sourceLanguage: this.sourceLanguage,
+          targetLanguage: this.targetLanguage
+        });
+
+        // Send Deepgram KeepAlive during silence or worship pause so the WS stays warm
+        keepAliveTimer = setInterval(() => {
+          if (closed || !dgWs) return;
+          if (Date.now() - lastAudioSentAt >= 4500) {
+            try { dgWs.send(JSON.stringify({ type: "KeepAlive" })); } catch (_) {}
+          }
+        }, 5000);
+
+        dgWs.addEventListener("message", (ev) => {
+          if (closed || typeof ev.data !== "string") return;
+          try {
+            const payload = JSON.parse(ev.data);
+            const alt = payload?.channel?.alternatives?.[0];
+            const rawText = (alt?.transcript || "").trim();
+            if (!rawText) return;
+
+            const isFinal = Boolean(payload?.is_final);
+            const speechFinal = Boolean(payload?.speech_final);
+            const detectedLang = payload?.channel?.detected_language
+              ? normalizeLanguage(payload.channel.detected_language)
+              : (this.sourceLanguage === "auto" ? "en" : (this.sourceLanguage || "en"));
+
+            this.lastAudioActivityTime = Date.now();
+            this.handleRealtimeTranscript(rawText, {
+              isFinal,
+              speechFinal,
+              detectedSourceLang: detectedLang,
+              clientWs: server
+            }).catch((err) => console.error("Realtime transcript error:", err?.message || err));
+          } catch (_) {}
+        });
+
+        dgWs.addEventListener("close", (ev) => {
+          if (!closed) {
+            safeSendClient({ type: "stream_closed", code: ev.code || 1000, reason: ev.reason || "upstream_closed" });
+            session.close("upstream_closed");
+          }
+        });
+
+        dgWs.addEventListener("error", (ev) => {
+          console.error("Nova-3 WebSocket error:", ev?.message || ev);
+          if (!closed) {
+            safeSendClient({ type: "stream_error", error: "Nova-3 stream interrupted", fallback: true });
+            session.close("upstream_error");
+          }
+        });
+      } catch (err) {
+        console.error("Failed to open Nova-3 WebSocket:", err?.message || err);
+        safeSendClient({
+          type: "stream_error",
+          error: err?.message || "Failed to start Nova-3 stream",
+          fallback: true
+        });
+        session.close("init_failed");
+      }
+    };
+
+    connectUpstream();
+
+    server.addEventListener("message", (ev) => {
+      if (closed) return;
+      if (typeof ev.data === "string") {
+        if (ev.data === "ping") {
+          safeSendClient({ type: "pong", timestamp: Date.now() });
+          return;
+        }
+        try {
+          const cmd = JSON.parse(ev.data);
+          if (cmd.type === "stop") {
+            session.close("client_stop");
+          } else if (cmd.type === "set_language" && cmd.language) {
+            this.targetLanguage = normalizeLanguage(cmd.language);
+            this.persistRoomConfig();
+          } else if (cmd.type === "set_preset" && cmd.preset) {
+            this.contextPreset = normalizeContextPreset(cmd.preset);
+            this.persistRoomConfig();
+          }
+        } catch (_) {}
+        return;
+      }
+
+      // Raw 16kHz Int16 PCM binary audio frame (~100ms = 3200 bytes)
+      if (this.currentMode === "worship") return;
+      this.totalStreamChunks++;
+      lastAudioSentAt = Date.now();
+      this.lastAudioActivityTime = lastAudioSentAt;
+
+      if (dgWs) {
+        try { dgWs.send(ev.data); } catch (_) {}
+      } else if (pendingAudioFrames.length < 25) {
+        pendingAudioFrames.push(ev.data);
+      }
+    });
+
+    server.addEventListener("close", () => session.close("client_closed"));
+    server.addEventListener("error", () => session.close("client_error"));
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async broadcastInterimCaption(sourceText, seq, timestamp, sourceLang = "en") {
+    const srcLang = sourceLang === "auto" ? "en" : normalizeLanguage(sourceLang);
+    const sockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
+    if (sockets.length === 0) return;
+
+    // 1. Immediately push zero-latency source text to same-language sockets
+    const neededOtherLangs = new Set();
+    for (const socket of sockets) {
+      const lang = this.getSocketLanguage(socket);
+      if (lang === srcLang) {
+        try {
+          socket.send(JSON.stringify({
+            type: "caption_interim",
+            text: sourceText,
+            sourceText,
+            sourceLanguage: srcLang,
+            language: srcLang,
+            seq,
+            timestamp
+          }));
+        } catch (_) {}
+      } else {
+        neededOtherLangs.add(lang);
+      }
+    }
+
+    // 2. For translated sockets, throttle interim MT to ~320ms so it updates smoothly without flooding M2M100
+    if (neededOtherLangs.size === 0) return;
+    const now = Date.now();
+    if (now - this.lastInterimTranslatedAt < 320) return;
+    this.lastInterimTranslatedAt = now;
+
+    const translations = {};
+    await Promise.all(Array.from(neededOtherLangs).map(async (lang) => {
+      translations[lang] = await translateCaption(this.env, sourceText, lang, srcLang);
+    }));
+
+    // Drop stale interim if a newer interim or final already superseded it
+    if (seq !== this.interimSeq) return;
+
+    const currentSockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
+    for (const socket of currentSockets) {
+      const lang = this.getSocketLanguage(socket);
+      if (lang === srcLang) continue;
+      const text = translations[lang];
+      if (!text) continue;
+      try {
+        socket.send(JSON.stringify({
+          type: "caption_interim",
+          text,
+          sourceText,
+          sourceLanguage: srcLang,
+          language: lang,
+          seq,
+          timestamp
+        }));
+      } catch (_) {}
+    }
+  }
+
+  async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs }) {
+    if (this.currentMode === "worship") return;
+    const activePreset = this.contextPreset || "general";
+    const srcLang = detectedSourceLang || "en";
+
+    if (!isFinal) {
+      if (isHallucinationOrProfane(rawText) || isSingingOrMusic(rawText)) return;
+      const captionText = formatCaption(rawText, activePreset);
+      if (!captionText || captionText === this.lastInterimText) return;
+      this.lastInterimText = captionText;
+      const seq = ++this.interimSeq;
+      await this.broadcastInterimCaption(captionText, seq, Date.now(), srcLang);
+      return;
+    }
+
+    // Finalized phrase: invalidate any in-flight interim
+    this.interimSeq++;
+    this.lastInterimText = "";
+
+    // Auto-Worship / Congregational Singing Guard
+    if (isSingingOrMusic(rawText)) {
+      this.singingStreak++;
+      if (!this.autoWorshipMuted) {
+        this.autoWorshipMuted = true;
+        this.broadcast({
+          type: "auto_worship",
+          isMuted: true,
+          reason: "singing_detected",
+          text: "Congregational singing detected — subtitles auto-muted"
+        });
+        this.broadcast({ type: "clear", reason: "auto_worship_detected" });
+      }
+      return;
+    } else if (this.autoWorshipMuted) {
+      const wordCount = rawText.split(/\s+/).filter(Boolean).length;
+      if (wordCount >= 3 && !isHallucinationOrProfane(rawText)) {
+        this.singingStreak = 0;
+        this.autoWorshipMuted = false;
+        this.broadcast({ type: "auto_worship", isMuted: false, reason: "speech_resumed" });
+      } else {
+        return;
+      }
+    }
+
+    if (isHallucinationOrProfane(rawText)) return;
+    const captionText = formatCaption(rawText, activePreset);
+    if (!captionText) return;
+
+    this.lastTranscription = captionText;
+    this.lastTranscriptionTime = Date.now();
+    const primaryLang = this.targetLanguage || "es";
+
+    const tTrans0 = Date.now();
+    const translations = await this.broadcastTranslatedCaption(captionText, this.lastTranscriptionTime, primaryLang, srcLang);
+    const translateMs = Date.now() - tTrans0;
+    this.lastTranslateMs = translateMs;
+
+    if (clientWs) {
+      try {
+        clientWs.send(JSON.stringify({
+          type: "stream_metrics",
+          engine: "nova-3",
+          translateMs,
+          text: translations[primaryLang] || captionText,
+          sourceText: captionText
+        }));
+      } catch (_) {}
+    }
+
+    // Persist to D1 if sermon archive recording is active
+    if (this.isRecordingArchive && this.currentSermonId) {
+      const elapsedMs = Math.max(0, this.lastTranscriptionTime - this.sermonMetadata.startTime);
+      this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText });
+      if (this.env.DB) {
+        this.env.DB.prepare("INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text) VALUES (?, ?, ?, ?)")
+          .bind(this.tenantId, this.currentSermonId, elapsedMs, captionText).run().catch(console.error);
+      }
+
+      let match;
+      const detectRegex = new RegExp(DETECT_SCRIPTURE_PATTERN.source, "gi");
+      while ((match = detectRegex.exec(captionText)) !== null) {
+        const fullRef = match[0];
+        const book = match[1];
+        const chapterNum = parseInt(match[2], 10);
+        const verseNum = parseInt(match[3], 10);
+        if (!this.recentScriptures) this.recentScriptures = [];
+        this.recentScriptures.push({ ref: fullRef, timestamp: Date.now() });
+
+        if (!this.scripturesDetected.has(fullRef)) {
+          this.scripturesDetected.set(fullRef, elapsedMs);
+          if (this.env.DB) {
+            this.env.DB.prepare("INSERT INTO sermon_scriptures (tenant_id, sermon_id, reference, book, chapter, verse, detected_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)")
+              .bind(this.tenantId, this.currentSermonId, fullRef, book, chapterNum, verseNum, elapsedMs).run().catch(console.error);
+          }
+          this.broadcast({
+            type: "scripture_detected",
+            tenantId: this.tenantId,
+            sermonId: this.currentSermonId,
+            reference: fullRef,
+            timestamp_ms: elapsedMs
+          });
+          if ((elapsedMs - this.currentChapterStartTimeMs) >= 120000) {
+            this.sliceChapter(elapsedMs, `Scripture: ${fullRef}`, fullRef);
+          }
+        }
+      }
+
+      if ((elapsedMs - this.currentChapterStartTimeMs) >= 300000) {
+        const minutesMark = Math.floor(elapsedMs / 60000);
+        this.sliceChapter(elapsedMs, `Message - Part ${this.currentChapterIndex + 1} (${minutesMark}m mark)`, null);
+      }
+    }
   }
 
   broadcast(payload) {
@@ -1553,6 +1917,8 @@ export class CaptionDurableObject {
           if (this.currentMode === "worship") {
             this.audioChunks = [];
             this.lastTranscription = "";
+            this.lastInterimText = "";
+            this.interimSeq++;
             this.broadcast({ type: "clear", reason: "worship_mode" });
           }
           this.persistRoomConfig();
@@ -1610,20 +1976,10 @@ export class CaptionDurableObject {
           return;
         }
 
-        if (cmd.type === "set_socket_language") {
-          const sockLang = cmd.language ? normalizeLanguage(cmd.language) : null;
-          const prevMeta = this.getSocketMeta(ws);
-          try {
-            if (typeof ws.serializeAttachment === "function") {
-              ws.serializeAttachment({ lang: sockLang, role: prevMeta.role || "viewer" });
-            }
-          } catch (_) {}
-          this.broadcastViewerStats();
-          return;
-        }
-
         if (cmd.type === "clear") {
           this.lastTranscription = "";
+          this.lastInterimText = "";
+          this.interimSeq++;
           this.broadcast({ type: "clear", reason: "manual" });
           return;
         }
@@ -1641,17 +1997,6 @@ export class CaptionDurableObject {
         }
 
         if (cmd.type === "start_archive") {
-          const token = cmd.token || "";
-          const username = (cmd.username || "").trim();
-          const password = (cmd.password || "").trim();
-
-          const isTokenValid = token && token.startsWith("booth_");
-          const isDirectValid = (username === "booth" && (password === "calvary" || password === "church123"));
-
-          if (!isTokenValid && !isDirectValid) {
-            ws.send(JSON.stringify({ type: "archive_error", error: "Sound booth login required. Please enter username and password." }));
-            return;
-          }
           if (!this.tablesEnsured) {
             await ensureTables(this.env.DB);
             this.tablesEnsured = true;
@@ -1711,17 +2056,6 @@ export class CaptionDurableObject {
         }
 
         if (cmd.type === "stop_archive") {
-          const token = cmd.token || "";
-          const username = (cmd.username || "").trim();
-          const password = (cmd.password || "").trim();
-
-          const isTokenValid = token && token.startsWith("booth_");
-          const isDirectValid = (username === "booth" && (password === "calvary" || password === "church123"));
-
-          if (!isTokenValid && !isDirectValid) {
-            ws.send(JSON.stringify({ type: "archive_error", error: "Sound booth login required." }));
-            return;
-          }
           if (!this.isRecordingArchive || !this.currentSermonId) {
             ws.send(JSON.stringify({ type: "archive_error", error: "No active sermon recording in progress." }));
             return;
@@ -1897,14 +2231,18 @@ export class CaptionDurableObject {
 
 const CSP_POLICY = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; connect-src 'self' wss: ws: https: blob: https://*.cloudflareinsights.com https://spokenlight.dondlingergc.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: blob: https://static.cloudflareinsights.com https://spokenlight.dondlingergc.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; media-src 'self' blob:; font-src 'self' data: https:;";
 
-function sanitizeResponseHeaders(response) {
+function sanitizeResponseHeaders(response, isAuthPath = false) {
   if (response.status === 101 || response.webSocket) {
     return response;
   }
   const newHeaders = new Headers(response.headers);
   newHeaders.delete("Content-Security-Policy-Report-Only");
   newHeaders.set("Content-Security-Policy", CSP_POLICY);
-  newHeaders.set("Access-Control-Allow-Origin", "*");
+  if (isAuthPath) {
+    newHeaders.delete("Access-Control-Allow-Origin");
+  } else {
+    newHeaders.set("Access-Control-Allow-Origin", "*");
+  }
   newHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   newHeaders.set("Pragma", "no-cache");
   newHeaders.set("Expires", "0");
@@ -2153,7 +2491,7 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
     // Telegram Tap-to-Approve & Instant Kill Switch Endpoints
     if (url.pathname.startsWith("/api/tg-auth/") || url.pathname === "/api/tg-act") {
       const tgRes = await handleTelegramGateRoutes(request, env, url);
-      if (tgRes) return sanitizeResponseHeaders(tgRes);
+      if (tgRes) return sanitizeResponseHeaders(tgRes, true);
     }
 
     // Legacy owner login fallback endpoints
@@ -2163,23 +2501,29 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       url.pathname === "/api/auth/me"
     ) {
       const authRes = await handleAuthAndAdminRoutes(request, env, url);
-      if (authRes) return sanitizeResponseHeaders(authRes);
+      if (authRes) return sanitizeResponseHeaders(authRes, true);
     }
 
-    // Global Telegram Kill Switch check on all AI / write endpoints
+    // Global Telegram Kill Switch + Booth Auth gate on ALL AI, streaming, and write endpoints
+    const isWsUpgrade = request.headers.get("Upgrade") === "websocket";
     const isAiOrBoothWrite =
       (url.pathname === "/api/transcribe" && request.method === "POST") ||
       (url.pathname === "/api/translate" && request.method === "POST") ||
-      (request.headers.get("Upgrade") === "websocket" && (url.searchParams.get("role") || "").toLowerCase() === "booth");
+      (url.pathname === "/api/archive/start" && request.method === "POST") ||
+      (url.pathname === "/api/archive/stop" && request.method === "POST") ||
+      (url.pathname === "/api/context" && request.method === "POST") ||
+      (url.pathname.startsWith("/api/sermons/") && url.pathname.endsWith("/reprocess") && request.method === "POST") ||
+      (isWsUpgrade && url.pathname === "/api/stream") ||
+      (isWsUpgrade && (url.searchParams.get("role") || "").toLowerCase() === "booth");
 
     let boothAccess = null;
     if (isAiOrBoothWrite) {
       if (await isServiceKilled(env)) {
-        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Service locked via Telegram kill switch" }, 503));
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Service locked via Telegram kill switch" }, 503), true);
       }
       boothAccess = await verifyBoothAccess(request, env);
       if (!boothAccess) {
-        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Telegram booth approval required" }, 401));
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "Telegram booth approval required" }, 401), true);
       }
     }
 
@@ -2217,8 +2561,8 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       }
     }
 
-    // Dynamic Multi-Tenant Subdomain & Room Resolution
-    let tenantId = "demo";
+    // Dynamic Multi-Tenant Subdomain & Room Resolution (default: calvary)
+    let tenantId = "calvary";
     const host = url.hostname.toLowerCase();
     const subMatch = host.match(/^([a-z0-9\-]+)\.(spokenlight\.app|dondlingergc\.com)$/);
     if (subMatch && subMatch[1] && subMatch[1] !== "spokenlight" && subMatch[1] !== "www") {
@@ -2231,8 +2575,12 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       tenantId = request.headers.get("X-Tenant-ID").toLowerCase();
     }
 
-    // Send 1-per-30-min Telegram LIVE alert with 1-tap Kill button when transcription starts
-    if (url.pathname === "/api/transcribe" && request.method === "POST" && boothAccess) {
+    // Send 1-per-30-min Telegram LIVE alert with 1-tap Kill button when transcription/stream starts
+    if (
+      boothAccess &&
+      ((url.pathname === "/api/transcribe" && request.method === "POST") ||
+        (isWsUpgrade && url.pathname === "/api/stream"))
+    ) {
       const outLang = url.searchParams.get("lang") || request.headers.get("X-Target-Language") || "es";
       ctx.waitUntil(notifyLiveStreamStart(env, request.url, boothAccess, tenantId, outLang));
     }

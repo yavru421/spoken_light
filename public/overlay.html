@@ -511,6 +511,7 @@
     let modeToastTimer = null;
     let ws = null;
     let sentenceStack = [];
+    let interimText = "";
     let isWorshipMode = false;
     let sermonStartTime = 0;
     let sermonTimerInterval = null;
@@ -601,12 +602,13 @@
 
     // Adaptive Multi-Mode Caption Renderer
     function renderStack() {
-      if (sentenceStack.length === 0 || isWorshipMode) {
+      const displayStack = interimText ? [...sentenceStack, interimText] : [...sentenceStack];
+      if (displayStack.length === 0 || isWorshipMode) {
         clearCaptions();
         return;
       }
 
-      const count = sentenceStack.length;
+      const count = displayStack.length;
       lineFaint.classList.add('hidden');
       lineTop.classList.add('hidden');
       lineUpper.classList.add('hidden');
@@ -614,51 +616,54 @@
 
       if (currentStyle === 'single') {
         // Mode 4: Single-Line Ticker (Only latest spoken sentence/phrase)
-        lineActive.innerText = sentenceStack[count - 1];
+        lineActive.innerText = displayStack[count - 1];
       } else if (currentStyle === 'crawl') {
         // Mode 5: Original 5-Line Star Wars Kinetic Crawl
-        if (count === 1) {
-          lineActive.innerText = sentenceStack[0];
-        } else if (count === 2) {
+        const slice = displayStack.slice(-5);
+        const c = slice.length;
+        if (c === 1) {
+          lineActive.innerText = slice[0];
+        } else if (c === 2) {
           lineMid.classList.remove('hidden');
-          lineMid.innerText = sentenceStack[0];
-          lineActive.innerText = sentenceStack[1];
-        } else if (count === 3) {
+          lineMid.innerText = slice[0];
+          lineActive.innerText = slice[1];
+        } else if (c === 3) {
           lineUpper.classList.remove('hidden');
-          lineUpper.innerText = sentenceStack[0];
+          lineUpper.innerText = slice[0];
           lineMid.classList.remove('hidden');
-          lineMid.innerText = sentenceStack[1];
-          lineActive.innerText = sentenceStack[2];
-        } else if (count === 4) {
+          lineMid.innerText = slice[1];
+          lineActive.innerText = slice[2];
+        } else if (c === 4) {
           lineTop.classList.remove('hidden');
-          lineTop.innerText = sentenceStack[0];
+          lineTop.innerText = slice[0];
           lineUpper.classList.remove('hidden');
-          lineUpper.innerText = sentenceStack[1];
+          lineUpper.innerText = slice[1];
           lineMid.classList.remove('hidden');
-          lineMid.innerText = sentenceStack[2];
-          lineActive.innerText = sentenceStack[3];
+          lineMid.innerText = slice[2];
+          lineActive.innerText = slice[3];
         } else {
           lineFaint.classList.remove('hidden');
-          lineFaint.innerText = sentenceStack[0];
+          lineFaint.innerText = slice[0];
           lineTop.classList.remove('hidden');
-          lineTop.innerText = sentenceStack[1];
+          lineTop.innerText = slice[1];
           lineUpper.classList.remove('hidden');
-          lineUpper.innerText = sentenceStack[2];
+          lineUpper.innerText = slice[2];
           lineMid.classList.remove('hidden');
-          lineMid.innerText = sentenceStack[3];
-          lineActive.innerText = sentenceStack[4];
+          lineMid.innerText = slice[3];
+          lineActive.innerText = slice[4];
         }
       } else {
         // Modes 1, 2, 3: Broadcast, Subtitles, Minimal (Max 2 lines - Clean, standard, no Star Wars crawl!)
         if (count === 1) {
-          lineActive.innerText = sentenceStack[0];
+          lineActive.innerText = displayStack[0];
         } else {
           lineMid.classList.remove('hidden');
-          lineMid.innerText = sentenceStack[count - 2];
-          lineActive.innerText = sentenceStack[count - 1];
+          lineMid.innerText = displayStack[count - 2];
+          lineActive.innerText = displayStack[count - 1];
         }
       }
 
+      captionCard.style.display = 'inline-flex';
       captionCard.classList.remove('fade-out');
 
       if (fadeTimer) clearTimeout(fadeTimer);
@@ -673,6 +678,7 @@
         fadeTimer = null;
       }
       sentenceStack = [];
+      interimText = "";
       lineActive.innerText = "";
       lineMid.innerText = "";
       lineUpper.innerText = "";
@@ -690,9 +696,16 @@
       }
     }
 
-    // Intelligent Phrase Splitting: Prevents Whisper multi-sentence dumps from bloating lines
+    function setInterimCaption(text) {
+      if (isWorshipMode || !text || !text.trim()) return;
+      interimText = text.trim();
+      renderStack();
+    }
+
+    // Intelligent Phrase Splitting: Prevents multi-sentence dumps from bloating lines
     function pushCaption(text) {
       if (isWorshipMode || !text || text.trim().length === 0) return;
+      interimText = "";
       const clean = text.trim();
 
       // Split multi-sentence chunks if long
@@ -752,7 +765,11 @@
         isWorshipMode = false;
         if (captionCard) {
           captionCard.style.display = 'inline-flex';
-          captionCard.classList.remove('fade-out');
+          if (sentenceStack.length > 0 || interimText) {
+            captionCard.classList.remove('fade-out');
+          } else {
+            captionCard.classList.add('fade-out');
+          }
         }
         if (scriptureCardAnchor) {
           scriptureCardAnchor.style.display = 'inline-flex';
@@ -804,7 +821,7 @@
     function connectWebSocket() {
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const roomParam = urlParams.get('room') || urlParams.get('tenant') || 'demo';
+      const roomParam = urlParams.get('room') || urlParams.get('tenant') || 'calvary';
       const fixedLangParam = urlParams.get('lang');
       const langQuery = fixedLangParam ? `&lang=${encodeURIComponent(fixedLangParam)}` : '';
       ws = new WebSocket(`${protocol}//${location.host}/api/ws?room=${encodeURIComponent(roomParam)}&role=overlay${langQuery}`);
@@ -823,7 +840,9 @@
         try {
           const data = JSON.parse(event.data);
 
-          if (data.type === 'caption' && data.text) {
+          if (data.type === 'caption_interim' && data.text) {
+            setInterimCaption(data.text);
+          } else if (data.type === 'caption' && data.text) {
             pushCaption(data.text);
           } else if (data.type === 'clear') {
             clearCaptions();

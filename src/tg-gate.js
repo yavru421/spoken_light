@@ -2,8 +2,13 @@ import { getSessionContext, jsonResponse } from "./auth.js";
 
 const TG_COOKIE_NAME = "sl_tg_session";
 const LIVE_ALERT_COOLDOWN_MS = 30 * 60 * 1000; // 1 live alert per 30 mins max
+const PASSCODE_RATE_WINDOW_MS = 15 * 60 * 1000;
+const PASSCODE_MAX_ATTEMPTS = 5;
+
+const BOT_UA_PATTERN = /(TelegramBot|WhatsApp|Slackbot|facebookexternalhit|Twitterbot|Discordbot|LinkedInBot|Googlebot|bingbot|crawler|spider|preview)/i;
 
 let tgTablesReady = false;
+const memoryAlertTimestamps = new Map();
 
 async function ensureTgTables(db) {
   if (!db || tgTablesReady) return;
@@ -95,7 +100,13 @@ function parseCookies(cookieHeader) {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch (_) {
+        out[k] = v;
+      }
+    }
   }
   return out;
 }
@@ -106,6 +117,22 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+async function checkAndIncrementRateLimit(db, key, maxCount, windowMs) {
+  const now = Date.now();
+  const rl = await db.prepare("SELECT count, window_start FROM tg_rate_limits WHERE ip = ?").bind(key).first();
+  if (rl && now - rl.window_start < windowMs) {
+    if (rl.count >= maxCount) return false;
+    await db.prepare("UPDATE tg_rate_limits SET count = count + 1 WHERE ip = ?").bind(key).run();
+    return true;
+  }
+  await db.prepare("INSERT OR REPLACE INTO tg_rate_limits (ip, count, window_start) VALUES (?, 1, ?)").bind(key, now).run();
+  return true;
+}
+
+async function clearRateLimit(db, key) {
+  await db.prepare("DELETE FROM tg_rate_limits WHERE ip = ?").bind(key).run().catch(() => {});
 }
 
 async function sendTelegramMessage(env, text, inlineKeyboard = null) {
@@ -152,13 +179,12 @@ export async function isServiceKilled(env) {
   if (!env.DB) return false;
   await ensureTgTables(env.DB);
   const row = await env.DB.prepare("SELECT value FROM platform_settings WHERE key = 'service_killed'").first();
-  return row && row.value === "1";
+  return Boolean(row && row.value === "1");
 }
 
 export async function verifyBoothAccess(request, env) {
   if (!env.DB) return null;
   await ensureTgTables(env.DB);
-
   if (await isServiceKilled(env)) return null;
 
   const cookies = parseCookies(request.headers.get("Cookie") || "");
@@ -194,8 +220,6 @@ export async function verifyBoothAccess(request, env) {
 
   return null;
 }
-
-const memoryAlertTimestamps = new Map();
 
 export async function notifyLiveStreamStart(env, requestUrl, accessCtx, room, lang) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !accessCtx) return;
@@ -291,14 +315,9 @@ export async function handleTelegramGateRoutes(request, env, url) {
     const now = Date.now();
 
     // Anti-spam: max 5 requests per 10 mins per IP
-    const rl = await env.DB.prepare("SELECT count, window_start FROM tg_rate_limits WHERE ip = ?").bind(ip).first();
-    if (rl && now - rl.window_start < 10 * 60 * 1000) {
-      if (rl.count >= 5) {
-        return jsonResponse({ ok: false, error: "Too many requests. Wait a few minutes or text John." }, 429);
-      }
-      await env.DB.prepare("UPDATE tg_rate_limits SET count = count + 1 WHERE ip = ?").bind(ip).run();
-    } else {
-      await env.DB.prepare("INSERT OR REPLACE INTO tg_rate_limits (ip, count, window_start) VALUES (?, 1, ?)").bind(ip, now).run();
+    const allowed = await checkAndIncrementRateLimit(env.DB, `req:${ip}`, 5, 10 * 60 * 1000);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many requests. Wait a few minutes or text John." }, 429);
     }
 
     const body = await request.json().catch(() => ({}));
@@ -360,6 +379,15 @@ export async function handleTelegramGateRoutes(request, env, url) {
     const row = await env.DB.prepare("SELECT * FROM tg_booth_sessions WHERE id = ?").bind(reqId).first();
     if (!row) return jsonResponse({ ok: false, error: "Request not found" }, 404);
 
+    if (row.poll_secret_hash === "claimed") {
+      // Already claimed — check if caller already holds the valid session cookie
+      const access = await verifyBoothAccess(request, env);
+      if (access && access.sessionId === reqId) {
+        return jsonResponse({ ok: true, status: "approved", label: row.label });
+      }
+      return jsonResponse({ ok: false, status: "claimed", error: "Session already claimed" }, 403);
+    }
+
     const secretHash = await sha256Hex(pollSecret);
     if (!timingSafeEqualStr(secretHash, row.poll_secret_hash)) {
       return jsonResponse({ ok: false, error: "Invalid poll token" }, 403);
@@ -397,14 +425,22 @@ export async function handleTelegramGateRoutes(request, env, url) {
     return jsonResponse({ ok: true, status: row.status });
   }
 
-  // 4. Emergency Owner Passcode Override (if phone has no cell signal)
+  // 4. Emergency Owner Passcode Override (rate-limited: max 5 attempts / 15 min per IP)
   if (url.pathname === "/api/tg-auth/passcode" && request.method === "POST") {
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const rlKey = `pass:${ip}`;
+    const allowed = await checkAndIncrementRateLimit(env.DB, rlKey, PASSCODE_MAX_ATTEMPTS, PASSCODE_RATE_WINDOW_MS);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many passcode attempts. Try again in 15 minutes." }, 429);
+    }
+
     const body = await request.json().catch(() => ({}));
     const pass = String(body.passcode || "").trim();
     if (!env.ADMIN_BOOTSTRAP_SECRET || !timingSafeEqualStr(pass, env.ADMIN_BOOTSTRAP_SECRET)) {
       return jsonResponse({ ok: false, error: "Invalid owner passcode" }, 401);
     }
-    // Also clear kill switch if owner uses emergency passcode
+
+    await clearRateLimit(env.DB, rlKey);
     await env.DB.prepare("INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('service_killed', '0', CURRENT_TIMESTAMP)").run();
 
     const reqId = "owner_" + randomHex(10);
@@ -412,7 +448,6 @@ export async function handleTelegramGateRoutes(request, env, url) {
     const tokenHash = await sha256Hex(rawToken);
     const maxAgeSec = 90 * 86400;
     const expiresAt = Date.now() + maxAgeSec * 1000;
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
 
     await env.DB.prepare(`
       INSERT INTO tg_booth_sessions (id, label, room, ip, status, token_hash, poll_secret_hash, expires_at, created_at)
@@ -446,8 +481,13 @@ export async function handleTelegramGateRoutes(request, env, url) {
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   }
 
-  // 6. 1-Tap Signed Telegram Button Actions (/api/tg-act)
+  // 6. Signed 1-Tap Telegram Action Links
   if (url.pathname === "/api/tg-act" && request.method === "GET") {
+    const ua = request.headers.get("User-Agent") || "";
+    if (BOT_UA_PATTERN.test(ua)) {
+      return htmlActionCard("Spoken Light", "Open this link in your browser to execute the control action.", "#3b82f6");
+    }
+
     const act = url.searchParams.get("act") || "";
     const id = url.searchParams.get("id") || "";
     const exp = parseInt(url.searchParams.get("exp") || "0", 10);
@@ -461,9 +501,12 @@ export async function handleTelegramGateRoutes(request, env, url) {
       return htmlActionCard("Invalid Signature", "Action verification failed.", "#ef4444");
     }
 
-    if (act === "approve12h" || act === "approve90d") {
+    if (act === "approve12h" || act === "approve90d" || act === "approve") {
       const row = await env.DB.prepare("SELECT * FROM tg_booth_sessions WHERE id = ?").bind(id).first();
       if (!row) return htmlActionCard("Not Found", "Request no longer exists.", "#f59e0b");
+      if (row.status !== "pending") {
+        return htmlActionCard("Already Handled", `This request is already marked as <b>${escapeHtml(row.status)}</b>.`, "#f59e0b");
+      }
 
       const ttlMs = act === "approve90d" ? 90 * 86400 * 1000 : 12 * 3600 * 1000;
       const labelDur = act === "approve90d" ? "90 Days (Trusted Device)" : "12 Hours";
@@ -509,7 +552,7 @@ export async function handleTelegramGateRoutes(request, env, url) {
           `🛑 <b>REVOKED &amp; STOPPED</b>\n👤 <b>Booth:</b> ${escapeHtml(row.label)}`
         );
       }
-      return htmlActionCard("🛑 Booth Revoked", "Session revoked and live overlay cleared immediately.", "#ef4444");
+      return htmlActionCard("🛑 Booth Revoked", "Session revoked and live stream halted immediately.", "#ef4444");
     }
 
     if (act === "killall") {
