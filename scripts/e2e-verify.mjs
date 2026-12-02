@@ -87,6 +87,7 @@ async function run() {
     whisper: null,
     pauseClosure: null,
     usageMetering: null,
+    es419Benchmark: null,
     logoutOk: false
   };
 
@@ -351,6 +352,93 @@ async function run() {
       byEngine: usageRoom.byEngine,
       privacy: usageRoom.privacy,
       recentCount: (usageRoom.recentSessions || []).length
+    };
+
+    // 5c. Empirical EN -> ES A/B Benchmark: M2M100 vs Hybrid Llama 3.1 8B FP8 (es-419 + RV60)
+    const benchSamples = [
+      {
+        label: "sermon_live_fragment",
+        prevSourceText: "Recognized by what a person knows",
+        text: "But James is going to tell us that you can"
+      },
+      {
+        label: "sermon_live_james",
+        prevSourceText: "Recognized by what a person knows.",
+        text: "But James is going to tell us that you can recognize true faith by how you treat one another."
+      },
+      {
+        label: "rv60_books",
+        prevSourceText: "",
+        text: "Open your Bibles to James 2:1, Acts 4:12, and Revelation 21:4."
+      },
+      {
+        label: "theology_fellowship_covenant",
+        prevSourceText: "",
+        text: "True Christian fellowship rests on the new covenant and the righteousness of Christ."
+      },
+      {
+        label: "es419_neutral_register",
+        prevSourceText: "",
+        text: "Grab your Bible today, brothers and sisters, and look at 1 Corinthians 13:4."
+      }
+    ];
+    const comparisons = [];
+    for (const sample of benchSamples) {
+      const callMt = async (mode, model = "") => {
+        const t0 = Date.now();
+        const r = await fetch(`${ORIGIN}/api/translate?room=${encodeURIComponent(ROOM)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+          body: JSON.stringify({
+            text: sample.text,
+            sourceLanguage: "en",
+            language: "es",
+            preset: "church",
+            mode,
+            model,
+            prevSourceText: sample.prevSourceText
+          })
+        }).then((res) => res.json());
+        return {
+          text: r.text,
+          engine: r.engine,
+          fallbackUsed: Boolean(r.fallbackUsed),
+          errorNote: r.errorNote || null,
+          serverLatencyMs: r.latencyMs,
+          roundTripMs: Date.now() - t0
+        };
+      };
+      const m2m = await callMt("m2m");
+      const hybrid = await callMt("final");
+      const extraModels = args.includes("--bench-models")
+        ? {
+            eurollm9b: await callMt("llm", "@cf/utter-project/eurollm-9b-it"),
+            granite4Micro: await callMt("llm", "@cf/ibm-granite/granite-4.0-h-micro"),
+            gemma4: await callMt("llm", "@cf/google/gemma-4-26b-a4b-it")
+          }
+        : undefined;
+      comparisons.push({
+        label: sample.label,
+        source: sample.text,
+        m2m,
+        hybrid,
+        ...(extraModels ? { extraModels } : {}),
+        checks: {
+          notPassthrough: hybrid.engine !== "passthrough",
+          hasSantiagoWhenJames: !/\bJames\b/i.test(sample.text) || /\bSantiago\b/.test(hybrid.text || ""),
+          hasHechosWhenActs: !/\bActs\b/i.test(sample.text) || /\bHechos\b/.test(hybrid.text || ""),
+          hasApocalipsisWhenRev: !/\bRevelation\b/i.test(sample.text) || /\bApocalipsis\b/.test(hybrid.text || ""),
+          noBeca: !/\bbeca(s)?\b/i.test(hybrid.text || ""),
+          noVosotros: !/\b(vosotr[oa]s|vuestr[oa]s?|tomad|mirad|abrid)\b/i.test(hybrid.text || ""),
+          noCoger: !/\bcog(er|e|en|emos|i[oó]|iendo)\b/i.test(hybrid.text || "")
+        }
+      });
+    }
+    report.es419Benchmark = {
+      m2mAvgServerMs: Math.round(comparisons.reduce((a, c) => a + (c.m2m.serverLatencyMs || 0), 0) / comparisons.length),
+      hybridAvgServerMs: Math.round(comparisons.reduce((a, c) => a + (c.hybrid.serverLatencyMs || 0), 0) / comparisons.length),
+      allChecksPassed: comparisons.every((c) => Object.values(c.checks).every(Boolean)),
+      comparisons
     };
 
     try { boothWs.close(); } catch (_) {}
