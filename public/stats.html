@@ -3,20 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Spoken Light - Usage & Telemetry Stats</title>
+  <title>Spoken Light — Usage, Metering &amp; Telemetry Stats</title>
   <style>
     :root {
-      --bg: #090d16;
-      --card-bg: #131a29;
+      --bg: #070b14;
+      --card-bg: #0f172a;
+      --panel-bg: #09101f;
       --accent: #3b82f6;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --danger: #ef4444;
       --text: #f3f4f6;
-      --muted: #9ca3af;
-      --border: #1f293d;
-      --success: #10b981;
+      --muted: #94a3b8;
+      --border: #1e293b;
     }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 0;
+      padding: 0 0 48px 0;
       background-color: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -27,162 +31,489 @@
     }
     header {
       width: 100%;
-      max-width: 900px;
-      padding: 24px;
-      box-sizing: border-box;
+      max-width: 1020px;
+      padding: 20px 24px;
       border-bottom: 1px solid var(--border);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
     }
     h1 {
       margin: 0 0 4px 0;
-      font-size: 1.5rem;
+      font-size: 1.45rem;
       color: #ffffff;
     }
     p.subtitle {
       margin: 0;
       color: var(--muted);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
     }
     main {
       width: 100%;
-      max-width: 900px;
-      padding: 24px;
-      box-sizing: border-box;
+      max-width: 1020px;
+      padding: 22px 24px;
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 18px;
     }
     .card {
       background: var(--card-bg);
       border-radius: 12px;
-      padding: 20px;
+      padding: 18px 20px;
       border: 1px solid var(--border);
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
     }
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
+      gap: 14px;
     }
-    @media (max-width: 600px) {
-      .grid-3 { grid-template-columns: 1fr; }
+    @media (max-width: 760px) {
+      .grid-4, .grid-3 { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 480px) {
+      .grid-4, .grid-3 { grid-template-columns: 1fr; }
     }
     .metric-card {
-      background: #0b101b;
-      padding: 16px;
-      border-radius: 8px;
+      background: var(--panel-bg);
+      padding: 15px 14px;
+      border-radius: 10px;
       border: 1px solid var(--border);
-      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .metric-label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
     .metric-val {
-      font-size: 2rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-top: 4px;
+      font-size: 1.65rem;
+      font-weight: 800;
+      color: #ffffff;
     }
-    .btn {
-      padding: 8px 16px;
-      border: 1px solid var(--border);
+    .metric-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .btn, select {
+      padding: 7px 13px;
+      border: 1px solid #334155;
       border-radius: 8px;
-      font-size: 0.9rem;
+      font-size: 0.84rem;
       font-weight: 600;
       cursor: pointer;
       background: #1e293b;
       color: var(--text);
       text-decoration: none;
-      transition: background 0.2s ease;
+      transition: background 0.15s ease;
     }
     .btn:hover { background: #334155; }
+    .btn.active {
+      background: #065f46;
+      border-color: #10b981;
+      color: #ffffff;
+    }
+    .pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .pill-green { background: #064e3b; color: #6ee7b7; }
+    .pill-blue { background: #1e3a8a; color: #93c5fd; }
+    .pill-amber { background: #78350f; color: #fde68a; }
+    .pill-red { background: #7f1d1d; color: #fca5a5; }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 12px;
+      margin-top: 10px;
+      font-size: 0.84rem;
     }
     th, td {
-      padding: 10px 14px;
+      padding: 9px 11px;
       text-align: left;
       border-bottom: 1px solid var(--border);
-      font-size: 0.9rem;
+      white-space: nowrap;
     }
     th {
       color: var(--muted);
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .controls-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px 20px;
+      font-size: 0.88rem;
+      color: #cbd5e1;
+      line-height: 1.6;
+    }
+    @media (max-width: 640px) {
+      .kv-grid { grid-template-columns: 1fr; }
+    }
+    .notice-bar {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(217, 119, 6, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      font-size: 0.84rem;
+      margin-top: 10px;
     }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>Spoken Light</h1>
-      <p class="subtitle">Durable Object Telemetry & Usage Logs</p>
+      <h1>🌐 Spoken Light</h1>
+      <p class="subtitle">Live Room Telemetry, Usage Metering &amp; Unit-Economics Control Plane</p>
     </div>
-    <div style="display:flex; gap:10px;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <a href="/" class="btn">Home</a>
-      <a href="/booth?room=calvary" class="btn">Sound Booth</a>
+      <a id="boothNavLink" href="/booth?room=calvary" class="btn">Sound Booth</a>
       <a href="/about" class="btn">About</a>
     </div>
   </header>
 
   <main>
-    <div class="card grid-3">
-      <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Active WebSockets</div>
-        <div id="statActiveWs" class="metric-val">--</div>
+    <!-- FILTER BAR -->
+    <div class="card controls-row">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:0.8rem; color:var(--muted); font-weight:700; text-transform:uppercase;">Scope:</span>
+        <button id="scopeRoomBtn" class="btn active" type="button">Room: CALVARY</button>
+        <button id="scopeAllBtn" class="btn" type="button">All Rooms (Booth Auth)</button>
       </div>
-      <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Streaming STT Engine</div>
-        <div id="statEngine" class="metric-val" style="font-size:1.35rem;">--</div>
-      </div>
-      <div class="metric-card">
-        <div style="color:var(--muted); font-size:0.85rem;">Last Translate Latency</div>
-        <div id="statLatency" class="metric-val">--</div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <select id="daysSelect" aria-label="Time Window">
+          <option value="1">Last 24 Hours</option>
+          <option value="7">Last 7 Days</option>
+          <option value="30" selected>Last 30 Days</option>
+          <option value="0">All Time</option>
+        </select>
+        <button id="refreshBtn" class="btn" type="button">↻ Refresh</button>
       </div>
     </div>
 
+    <!-- METERED USAGE & COST KPIs -->
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h2 style="font-size:1.1rem; margin:0;">Active Room Status</h2>
-        <button id="refreshBtn" class="btn" style="padding:6px 12px; font-size:0.8rem;">Refresh</button>
+      <div class="controls-row" style="margin-bottom:12px;">
+        <h2 style="font-size:1.05rem; margin:0;">📊 Metered Usage &amp; Estimated AI Spend (D1 <code>usage_ledger</code>)</h2>
+        <span id="privacyBadge" class="pill pill-green">🔒 ANONYMOUS METERING ONLY • 0 WORDS STORED</span>
       </div>
-      <div style="font-size:0.9rem; line-height:1.7; color:#d1d5db;">
-        <div><strong>Room / Tenant:</strong> <span id="statTenant">--</span></div>
+      <div class="grid-4">
+        <div class="metric-card">
+          <div class="metric-label">Active Audio</div>
+          <div id="kpiAudioMin" class="metric-val" style="color:#60a5fa;">0.0m</div>
+          <div id="kpiSessions" class="metric-sub">0 metered sessions</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Est. AI Cost</div>
+          <div id="kpiCostUsd" class="metric-val" style="color:#10b981;">$0.000</div>
+          <div id="kpiTodayUsd" class="metric-sub">Today: $0.000 • 0 neurons</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Captions &amp; MT Speed</div>
+          <div id="kpiCaptions" class="metric-val">0</div>
+          <div id="kpiAvgMt" class="metric-sub">Avg translate: --</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Peak Viewers &amp; Health</div>
+          <div id="kpiPeakViewers" class="metric-val" style="color:#c084fc;">0</div>
+          <div id="kpiErrors" class="metric-sub">Errors: 0 • Stale recordings: 0</div>
+        </div>
+      </div>
+      <div id="usageAuthNotice" class="notice-bar"></div>
+    </div>
+
+    <!-- ENGINE UNIT-ECONOMICS BREAKDOWN -->
+    <div class="card">
+      <h2 style="font-size:1.02rem; margin:0 0 6px 0;">⚡ Engine Comparison (Nova-3 Real-Time vs. Whisper Turbo Eco)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Engine</th>
+              <th>Sessions</th>
+              <th>Active Audio</th>
+              <th>Est. Cost (USD)</th>
+              <th>Est. Neurons</th>
+              <th>Captions</th>
+              <th>Avg MT</th>
+              <th>Peak Viewers</th>
+              <th>Errors</th>
+            </tr>
+          </thead>
+          <tbody id="engineTableBody">
+            <tr><td colspan="9" style="color:var(--muted); text-align:center;">No metered sessions in this window yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- LIVE DURABLE OBJECT STATUS -->
+    <div class="card">
+      <div class="controls-row" style="margin-bottom:12px;">
+        <h2 style="font-size:1.02rem; margin:0;">🟢 Live Room Status (<span id="liveRoomTitle">calvary</span>)</h2>
+        <span id="liveEnginePill" class="pill pill-blue">IDLE</span>
+      </div>
+      <div class="grid-3" style="margin-bottom:14px;">
+        <div class="metric-card">
+          <div class="metric-label">Active Sockets / Viewers</div>
+          <div id="statActiveWs" class="metric-val" style="color:#60a5fa;">--</div>
+          <div id="statViewerSub" class="metric-sub">0 viewers • 0 overlays</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Live Audio Streams</div>
+          <div id="statStreams" class="metric-val" style="color:#10b981;">--</div>
+          <div id="statPreferred" class="metric-sub">Preferred: NOVA-3</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Last Translate Latency</div>
+          <div id="statLatency" class="metric-val">--</div>
+          <div id="statLangs" class="metric-sub">EN -&gt; ES</div>
+        </div>
+      </div>
+      <div class="kv-grid">
         <div><strong>Broadcast Mode:</strong> <span id="statMode">--</span></div>
-        <div><strong>Preferred Engine:</strong> <span id="statPreferred">--</span></div>
-        <div><strong>Context Preset &amp; Lexicon:</strong> <span id="statLexicon">--</span></div>
-        <div><strong>Languages:</strong> <span id="statLangs">--</span></div>
-        <div><strong>Active Audio Streams:</strong> <span id="statStreams">--</span></div>
-        <div><strong>Archive Recording:</strong> <span id="statRecording">--</span></div>
+        <div><strong>Cloud Transcript Archive:</strong> <span id="statPrivacy">--</span></div>
+        <div><strong>Per-Room Lexicon:</strong> <span id="statLexicon">--</span></div>
+        <div><strong>Active Archive Session:</strong> <span id="statRecording">--</span></div>
+      </div>
+    </div>
+
+    <!-- RECENT METERED SESSIONS LEDGER -->
+    <div class="card">
+      <h2 style="font-size:1.02rem; margin:0 0 6px 0;">🧾 Recent Metered Sessions (Zero Transcript Text Stored)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (Local)</th>
+              <th>Room</th>
+              <th>Engine</th>
+              <th>Audio</th>
+              <th>Est. Cost</th>
+              <th>Captions</th>
+              <th>Avg MT</th>
+              <th>Peak Viewers</th>
+              <th>Languages</th>
+              <th>Close Reason</th>
+            </tr>
+          </thead>
+          <tbody id="recentTableBody">
+            <tr><td colspan="10" style="color:var(--muted); text-align:center;">Loading usage ledger...</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </main>
 
   <script>
     const room = (new URLSearchParams(window.location.search).get('room') || 'calvary').toLowerCase();
+    let currentScope = room;
+    let currentDays = 30;
 
-    async function loadStats() {
+    const scopeRoomBtn = document.getElementById('scopeRoomBtn');
+    const scopeAllBtn = document.getElementById('scopeAllBtn');
+    const daysSelect = document.getElementById('daysSelect');
+    const boothNavLink = document.getElementById('boothNavLink');
+    const usageAuthNotice = document.getElementById('usageAuthNotice');
+
+    scopeRoomBtn.textContent = `Room: ${room.toUpperCase()}`;
+    document.getElementById('liveRoomTitle').textContent = room;
+    boothNavLink.href = `/booth?room=${encodeURIComponent(room)}`;
+
+    function fmtSec(sec) {
+      const s = Number(sec || 0);
+      if (s < 60) return `${s.toFixed(1)}s`;
+      const m = Math.floor(s / 60);
+      const rem = Math.round(s % 60);
+      return `${m}m ${rem}s`;
+    }
+
+    function fmtUsd(usd) {
+      const val = Number(usd || 0);
+      if (val === 0) return '$0.000';
+      if (val < 0.01) return `$${val.toFixed(5)}`;
+      if (val < 1) return `$${val.toFixed(4)}`;
+      return `$${val.toFixed(2)}`;
+    }
+
+    function fmtTime(isoStr, epochMs) {
+      const d = epochMs ? new Date(epochMs) : (isoStr ? new Date(isoStr.replace(' ', 'T') + 'Z') : null);
+      if (!d || Number.isNaN(d.getTime())) return isoStr || '--';
+      return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    async function loadLiveStats() {
       try {
         const res = await fetch(`/api/stats?room=${encodeURIComponent(room)}`);
         const data = await res.json();
 
         document.getElementById('statActiveWs').innerText = data.activeSockets ?? 0;
-        document.getElementById('statEngine').innerText = (data.sttEngine || 'idle').toUpperCase();
-        document.getElementById('statLatency').innerText = data.lastTranslateMs ? `${data.lastTranslateMs}ms` : '--';
-        document.getElementById('statTenant').innerText = data.tenantId || room;
-        document.getElementById('statMode').innerText = (data.mode || 'sermon').toUpperCase();
-        document.getElementById('statPreferred').innerText = (data.sttPreferredMode || 'nova-3').toUpperCase();
-        document.getElementById('statLexicon').innerText = `${(data.contextPreset || 'church').toUpperCase()} • ${data.activeKeytermCount ?? 0} keyterms (${data.activeKeytermMode || 'none'}) • D1: ${data.d1ContextLoaded ? 'LOADED' : 'IDLE'}`;
-        document.getElementById('statLangs').innerText = `${(data.sourceLanguage || 'en').toUpperCase()} -> ${(data.targetLanguage || 'es').toUpperCase()}`;
+        document.getElementById('statViewerSub').innerText = `${data.activeViewers ?? 0} viewers • ${data.activeOverlays ?? 0} overlays`;
         document.getElementById('statStreams').innerText = data.activeAudioStreams ?? 0;
-        document.getElementById('statRecording').innerText = data.isRecording ? `Recording (${data.currentSermonId})` : 'Off';
+        document.getElementById('statPreferred').innerText = `Preferred: ${(data.sttPreferredMode || 'nova-3').toUpperCase()}`;
+        document.getElementById('statLatency').innerText = data.lastTranslateMs ? `${data.lastTranslateMs}ms` : '--';
+        document.getElementById('statLangs').innerText = `${(data.sourceLanguage || 'en').toUpperCase()} -> ${(data.targetLanguage || 'es').toUpperCase()}`;
+        document.getElementById('statMode').innerText = (data.mode || 'sermon').toUpperCase();
+
+        const engPill = document.getElementById('liveEnginePill');
+        const engText = (data.sttEngine || 'idle').toUpperCase();
+        engPill.innerText = engText;
+        engPill.className = engText === 'IDLE' ? 'pill pill-blue' : 'pill pill-green';
+
+        const baseTag = data.includeBasePack !== false ? ' + Base Pack' : ' (Room-Only)';
+        document.getElementById('statLexicon').innerText =
+          `${(data.contextPreset || 'church').toUpperCase()} • ${data.roomTermCount ?? 0} saved room terms • ${data.activeKeytermCount ?? 0} active keyterms${baseTag}`;
+
+        document.getElementById('statPrivacy').innerText = data.archiveOptIn
+          ? 'ON (Opt-In Cloud Transcript Archive)'
+          : 'OFF (Privacy Default — 0 spoken words stored)';
+        document.getElementById('statRecording').innerText = data.isRecording
+          ? `Recording (${data.currentSermonId})`
+          : 'Off';
       } catch (e) {
-        console.error('Failed to fetch telemetry stats:', e);
+        console.error('Failed to fetch live DO stats:', e);
       }
     }
 
-    document.getElementById('refreshBtn').addEventListener('click', loadStats);
-    loadStats();
-    setInterval(loadStats, 3000);
+    async function loadUsageLedger() {
+      usageAuthNotice.style.display = 'none';
+      try {
+        const res = await fetch(`/api/usage?room=${encodeURIComponent(currentScope)}&days=${encodeURIComponent(currentDays)}&limit=50`, {
+          credentials: 'same-origin'
+        });
+        const data = await res.json();
+        if (res.status === 401) {
+          usageAuthNotice.textContent = data.error || 'Sign in via Sound Booth to view cross-room totals.';
+          usageAuthNotice.style.display = 'block';
+          return;
+        }
+        if (!res.ok || !data.ok) return;
+
+        const s = data.summary || {};
+        const p = data.privacy || {};
+        document.getElementById('kpiAudioMin').innerText = `${Number(s.activeAudioMinutes || 0).toFixed(1)}m`;
+        document.getElementById('kpiSessions').innerText = `${s.sessions || 0} sessions (${fmtSec(s.activeAudioSeconds || 0)})`;
+        document.getElementById('kpiCostUsd').innerText = fmtUsd(s.estimatedCostUsd || 0);
+        document.getElementById('kpiTodayUsd').innerText = `Today: ${fmtUsd(s.todayCostUsd || 0)} • ${Math.round(s.estimatedNeurons || 0)} neurons`;
+        document.getElementById('kpiCaptions').innerText = (s.captionsCount || 0).toLocaleString();
+        document.getElementById('kpiAvgMt').innerText = s.avgTranslateMs ? `Avg translate: ${s.avgTranslateMs}ms` : 'Avg translate: --';
+        document.getElementById('kpiPeakViewers').innerText = s.peakViewers || 0;
+        document.getElementById('kpiErrors').innerText = `Errors: ${s.errorCount || 0} • Stale recordings: ${p.staleRecordingSermons ?? 0}`;
+
+        const privBadge = document.getElementById('privacyBadge');
+        if (p.archiveOptIn) {
+          privBadge.textContent = '📝 ARCHIVE OPT-IN ON • USAGE LEDGER ANONYMOUS';
+          privBadge.className = 'pill pill-amber';
+        } else {
+          privBadge.textContent = '🔒 ANONYMOUS METERING ONLY • 0 WORDS STORED';
+          privBadge.className = 'pill pill-green';
+        }
+
+        const engBody = document.getElementById('engineTableBody');
+        const engines = data.byEngine || [];
+        if (engines.length === 0) {
+          engBody.innerHTML = '<tr><td colspan="9" style="color:var(--muted); text-align:center;">No metered sessions recorded in this time window yet.</td></tr>';
+        } else {
+          engBody.innerHTML = engines.map((e) => `
+            <tr>
+              <td><span class="pill ${e.engine === 'nova-3' ? 'pill-blue' : 'pill-green'}">${escapeHtml(e.engine)}</span></td>
+              <td>${e.sessions}</td>
+              <td>${fmtSec(e.activeAudioSeconds)}</td>
+              <td style="color:#6ee7b7; font-weight:700;">${fmtUsd(e.estimatedCostUsd)}</td>
+              <td>${Math.round(e.estimatedNeurons)}</td>
+              <td>${e.captionsCount}</td>
+              <td>${e.avgTranslateMs ? e.avgTranslateMs + 'ms' : '--'}</td>
+              <td>${e.peakViewers}</td>
+              <td style="color:${e.errorCount > 0 ? '#fca5a5' : '#94a3b8'};">${e.errorCount}</td>
+            </tr>
+          `).join('');
+        }
+
+        const recBody = document.getElementById('recentTableBody');
+        const sessions = data.recentSessions || [];
+        if (sessions.length === 0) {
+          recBody.innerHTML = '<tr><td colspan="10" style="color:var(--muted); text-align:center;">No metered sessions logged yet. Start a Nova-3 or Whisper session in Sound Booth to see live rows.</td></tr>';
+        } else {
+          recBody.innerHTML = sessions.map((r) => `
+            <tr>
+              <td>${escapeHtml(fmtTime(r.createdAt, r.endedAt || r.startedAt))}</td>
+              <td><code>${escapeHtml(r.tenantId)}</code></td>
+              <td><span class="pill ${r.engine === 'nova-3' ? 'pill-blue' : 'pill-green'}">${escapeHtml(r.engine)}</span></td>
+              <td>${fmtSec(r.activeAudioSeconds)}</td>
+              <td style="color:#6ee7b7; font-weight:700;">${fmtUsd(r.estimatedCostUsd)}</td>
+              <td>${r.captionsCount}</td>
+              <td>${r.avgTranslateMs ? r.avgTranslateMs + 'ms' : '--'}</td>
+              <td>${r.peakViewers}</td>
+              <td>${escapeHtml((r.languages || []).map(l => l.toUpperCase()).join(' → ') || '--')}</td>
+              <td style="color:var(--muted);">${escapeHtml(r.closeReason || 'closed')}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (e) {
+        console.error('Failed to fetch usage ledger:', e);
+      }
+    }
+
+    function refreshAll() {
+      loadLiveStats();
+      loadUsageLedger();
+    }
+
+    scopeRoomBtn.addEventListener('click', () => {
+      currentScope = room;
+      scopeRoomBtn.classList.add('active');
+      scopeAllBtn.classList.remove('active');
+      loadUsageLedger();
+    });
+    scopeAllBtn.addEventListener('click', () => {
+      currentScope = 'all';
+      scopeAllBtn.classList.add('active');
+      scopeRoomBtn.classList.remove('active');
+      loadUsageLedger();
+    });
+    daysSelect.addEventListener('change', () => {
+      currentDays = parseInt(daysSelect.value, 10) || 0;
+      loadUsageLedger();
+    });
+    document.getElementById('refreshBtn').addEventListener('click', refreshAll);
+
+    refreshAll();
+    setInterval(loadLiveStats, 4000);
+    setInterval(loadUsageLedger, 15000);
   </script>
 </body>
 </html>

@@ -259,6 +259,43 @@ export async function notifyLiveStreamStart(env, requestUrl, accessCtx, room, la
   await sendTelegramMessage(env, msg, buttons);
 }
 
+export async function checkDailySpendAlert(env, originUrl = "https://spokenlight.dondlingergc.com") {
+  if (!env || !env.DB || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
+  try {
+    await ensureTgTables(env.DB);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const [lastAlertRow, thresholdRow, spendRow] = await env.DB.batch([
+      env.DB.prepare("SELECT value FROM platform_settings WHERE key = 'last_spend_alert_date'"),
+      env.DB.prepare("SELECT value FROM platform_settings WHERE key = 'daily_spend_alert_usd'"),
+      env.DB.prepare("SELECT COALESCE(SUM(estimated_cost_usd), 0) AS total_usd, COALESCE(SUM(active_audio_seconds), 0) AS total_sec FROM usage_ledger WHERE date(created_at) = date('now')")
+    ]);
+
+    const lastDate = lastAlertRow?.results?.[0]?.value || "";
+    if (lastDate === todayKey) return;
+
+    const thresholdUsd = Math.max(0.5, parseFloat(thresholdRow?.results?.[0]?.value || "2.0") || 2.0);
+    const totalUsd = Number(spendRow?.results?.[0]?.total_usd || 0);
+    const totalMin = Math.round((Number(spendRow?.results?.[0]?.total_sec || 0) / 60) * 10) / 10;
+    if (totalUsd < thresholdUsd) return;
+
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('last_spend_alert_date', ?, CURRENT_TIMESTAMP)"
+    ).bind(todayKey).run();
+
+    const origin = originUrl.startsWith("http") ? new URL(originUrl).origin : "https://spokenlight.dondlingergc.com";
+    const killAllUrl = await buildSignedActionUrl(origin, env, "killall", "calvary", 7 * 86400);
+    const msg =
+      `⚠️ <b>Spoken Light Daily Spend Alert</b>\n` +
+      `💵 <b>Today's Est. AI Spend:</b> <code>$${totalUsd.toFixed(2)}</code> (threshold $${thresholdUsd.toFixed(2)})\n` +
+      `⏱️ <b>Active Audio Today:</b> <code>${totalMin} min</code>\n` +
+      `📊 Check <code>${escapeHtml(origin)}/stats</code> or lock down below.`;
+
+    await sendTelegramMessage(env, msg, [[{ text: "🔒 Kill Entire Service (Lockdown)", url: killAllUrl }]]);
+  } catch (err) {
+    console.warn("Daily spend alert check skipped:", err?.message || err);
+  }
+}
+
 async function forceStopRoom(env, roomSlug) {
   if (!env.CAPTION_DO || !roomSlug) return;
   try {

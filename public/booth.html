@@ -471,6 +471,7 @@
         <button id="copyObsBtn" class="btn-action btn-emerald" type="button">📋 Copy OBS Overlay URL</button>
         <button id="openReaderModalBtn" class="btn-action" type="button">🔗 Standalone Reader</button>
         <button id="saveTranscriptBtn" class="btn-action" type="button">💾 Save Log (.txt)</button>
+        <a id="openStatsLink" href="/stats?room=calvary" target="_blank" class="btn-action">📊 Usage &amp; Cost</a>
         <button id="boothLogoutBtn" class="btn-action" type="button">Sign Out</button>
       </div>
     </div>
@@ -596,8 +597,8 @@
       <div class="subcard">
         <div class="subcard-header">
           <div>
-            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Engine &amp; Lexicon</div>
-            <div style="font-size:0.75rem; color:var(--muted);">Live D1 lexicon + custom vocabulary boost Nova-3 &amp; Whisper accuracy. Nova-3 auto-sleeps on pause or 25s silence ($0/min).</div>
+            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Engine &amp; Room Lexicon</div>
+            <div style="font-size:0.75rem; color:var(--muted);">Per-room D1 lexicon boosts Nova-3 &amp; Whisper accuracy without leaking across organizations. Nova-3 auto-sleeps on pause or 25s silence ($0/min).</div>
           </div>
           <div id="activeEngineBadge" class="pill-badge" style="background:#1e3a8a; color:#93c5fd;">ENGINE: NOVA-3</div>
         </div>
@@ -608,16 +609,46 @@
           </button>
           <button type="button" class="choice-btn stt-mode-btn" data-stt="whisper-turbo" style="flex:1; min-width:160px;">
             <span class="choice-title">💰 Whisper Turbo Eco</span>
-            <span class="choice-desc">1.6s VAD chunks • ~18× lower cost</span>
+            <span class="choice-desc">2.0–3.2s soft-split VAD • ~10× lower cost</span>
           </button>
         </div>
         <div class="preset-row">
           <select id="contextPresetSelect" aria-label="Speech Context Preset">
-            <option value="church">Church / Sermon (Calvary Lexicon + Scripture)</option>
+            <option value="church">Church / Sermon (Scripture + Room Lexicon)</option>
             <option value="general">General / Live Event</option>
             <option value="community">School / Municipal / Community</option>
           </select>
-          <input type="text" id="customContextInput" placeholder="Extra names or vocabulary (e.g. Pastor Jay, Weyauwega, Melchizedek...)">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="text" id="customContextInput" placeholder="Room names, speakers &amp; terms (e.g. Pastor Zach, Pastor Jay, Weyauwega...)">
+            <button type="button" id="saveRoomLexiconBtn" class="btn-action btn-emerald" style="white-space:nowrap; padding:10px 14px;">
+              💾 Save to Room Lexicon
+            </button>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; font-size:0.78rem; color:var(--muted);">
+          <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:#cbd5e1;">
+            <input type="checkbox" id="includeBasePackToggle" checked style="width:15px; height:15px; accent-color:#10b981; cursor:pointer;">
+            <span>Include optional Biblical / Wisconsin base pack</span>
+          </label>
+          <span id="roomLexiconMeta" style="color:#6ee7b7; font-weight:600;">Loading room lexicon from D1...</span>
+        </div>
+      </div>
+
+      <!-- PRIVACY & LOGGING CONTROLS -->
+      <div class="subcard" style="border-color:#1e293b; background:#070d1a;">
+        <div class="subcard-header">
+          <div>
+            <div style="font-size:0.88rem; font-weight:800; color:#ffffff;">🔒 Privacy &amp; Logging Controls</div>
+            <div style="font-size:0.75rem; color:var(--muted);">
+              Anonymous operational metering (audio seconds, engine, cost) is always ON with <strong>0 spoken words stored</strong>. Cloud transcript archiving is strictly opt-in.
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="privacyArchiveBadge" class="pill-badge" style="background:#064e3b; color:#6ee7b7;">🔒 TRANSCRIPT ARCHIVE: OFF (PRIVACY DEFAULT)</span>
+            <button type="button" id="toggleArchivePrivacyBtn" class="btn-action" style="padding:6px 11px; font-size:0.76rem;">
+              Enable Opt-In Archiving
+            </button>
+          </div>
         </div>
       </div>
 
@@ -748,7 +779,10 @@
     let currentPreset = presetExplicitlyChosen
       ? (localStorage.getItem('spoken_light_context_preset') || defaultPresetForRoom)
       : defaultPresetForRoom;
-    let customContextText = localStorage.getItem('spoken_light_custom_context') || '';
+    let customContextText = '';
+    let savedRoomLexiconTerms = '';
+    let includeBasePack = true;
+    let archiveOptIn = false;
 
     let currentOverlayStyle = localStorage.getItem('spoken_light_overlay_style') || 'broadcast';
     let currentOverlayScale = parseFloat(localStorage.getItem('spoken_light_overlay_scale') || '1.0');
@@ -780,6 +814,12 @@
     const viewerStatsLabel = document.getElementById('viewerStatsLabel');
     const contextPresetSelect = document.getElementById('contextPresetSelect');
     const customContextInput = document.getElementById('customContextInput');
+    const saveRoomLexiconBtn = document.getElementById('saveRoomLexiconBtn');
+    const includeBasePackToggle = document.getElementById('includeBasePackToggle');
+    const roomLexiconMeta = document.getElementById('roomLexiconMeta');
+    const privacyArchiveBadge = document.getElementById('privacyArchiveBadge');
+    const toggleArchivePrivacyBtn = document.getElementById('toggleArchivePrivacyBtn');
+    const openStatsLink = document.getElementById('openStatsLink');
     const activeEngineBadge = document.getElementById('activeEngineBadge');
     const sttModeButtons = document.querySelectorAll('.stt-mode-btn');
     const activeStyleBadge = document.getElementById('activeStyleBadge');
@@ -792,6 +832,7 @@
     const openReaderTabLink = document.getElementById('openReaderTabLink');
 
     boothBadge.innerText = `ROOM: ${activeRoom.toUpperCase()}`;
+    if (openStatsLink) openStatsLink.href = `/stats?room=${encodeURIComponent(activeRoom)}`;
 
     function showToast(msg, bg = '#059669') {
       toast.style.background = bg;
@@ -879,6 +920,111 @@
 
     sttModeButtons.forEach(btn => btn.addEventListener('click', () => setSttMode(btn.dataset.stt)));
 
+    // Per-Room D1 Lexicon & Privacy State
+    function updatePrivacyUI(isOptIn) {
+      archiveOptIn = Boolean(isOptIn);
+      if (archiveOptIn) {
+        privacyArchiveBadge.innerText = '📝 TRANSCRIPT ARCHIVE: ON (OPT-IN)';
+        privacyArchiveBadge.style.background = '#78350f';
+        privacyArchiveBadge.style.color = '#fde68a';
+        toggleArchivePrivacyBtn.innerText = 'Switch Back to Privacy Default (OFF)';
+      } else {
+        privacyArchiveBadge.innerText = '🔒 TRANSCRIPT ARCHIVE: OFF (PRIVACY DEFAULT)';
+        privacyArchiveBadge.style.background = '#064e3b';
+        privacyArchiveBadge.style.color = '#6ee7b7';
+        toggleArchivePrivacyBtn.innerText = 'Enable Opt-In Archiving';
+      }
+    }
+
+    function updateLexiconMetaUI({ termCount = 0, activeCount = 0, dirty = false } = {}) {
+      const baseNote = includeBasePack ? ' + base pack' : ' (room-only)';
+      if (dirty) {
+        roomLexiconMeta.innerText = `Unsaved edits — click "Save to Room Lexicon" to persist to D1`;
+        roomLexiconMeta.style.color = '#fbbf24';
+      } else {
+        roomLexiconMeta.innerText = `D1 Room Lexicon: ${termCount} saved terms (${activeCount} active keyterms${baseNote})`;
+        roomLexiconMeta.style.color = '#6ee7b7';
+      }
+    }
+
+    async function loadRoomLexiconFromD1() {
+      try {
+        const res = await fetch(`/api/lexicon?room=${encodeURIComponent(activeRoom)}`, { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.ok) return;
+        savedRoomLexiconTerms = data.terms || '';
+        customContextText = savedRoomLexiconTerms;
+        customContextInput.value = savedRoomLexiconTerms;
+        if (data.preset && !presetExplicitlyChosen) {
+          currentPreset = data.preset;
+          contextPresetSelect.value = currentPreset;
+        }
+        includeBasePack = data.includeBasePack !== false;
+        includeBasePackToggle.checked = includeBasePack;
+        updatePrivacyUI(Boolean(data.archiveOptIn));
+        if (typeof data.activeKeytermCount === 'number') {
+          activeKeytermCount = data.activeKeytermCount;
+          updateSttModeUI(sttPreferredMode);
+        }
+        updateLexiconMetaUI({
+          termCount: data.termCount || 0,
+          activeCount: data.activeKeytermCount || 0,
+          dirty: false
+        });
+      } catch (err) {
+        roomLexiconMeta.innerText = 'Room lexicon sync unavailable (using local cache)';
+        roomLexiconMeta.style.color = '#f59e0b';
+      }
+    }
+
+    async function saveRoomLexiconToD1(overrides = {}) {
+      const payload = {
+        terms: overrides.terms !== undefined ? overrides.terms : (customContextInput.value || '').trim(),
+        preset: overrides.preset !== undefined ? overrides.preset : (contextPresetSelect.value || defaultPresetForRoom),
+        includeBasePack: overrides.includeBasePack !== undefined ? overrides.includeBasePack : includeBasePackToggle.checked,
+        archiveOptIn: overrides.archiveOptIn !== undefined ? overrides.archiveOptIn : archiveOptIn
+      };
+      saveRoomLexiconBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/lexicon?room=${encodeURIComponent(activeRoom)}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showToast(`⚠️ ${data.error || 'Failed to save room lexicon'}`, '#dc2626');
+          return false;
+        }
+        savedRoomLexiconTerms = data.terms || '';
+        customContextText = savedRoomLexiconTerms;
+        customContextInput.value = savedRoomLexiconTerms;
+        currentPreset = data.preset || currentPreset;
+        contextPresetSelect.value = currentPreset;
+        includeBasePack = data.includeBasePack !== false;
+        includeBasePackToggle.checked = includeBasePack;
+        updatePrivacyUI(Boolean(data.archiveOptIn));
+        if (typeof data.activeKeytermCount === 'number') {
+          activeKeytermCount = data.activeKeytermCount;
+          updateSttModeUI(sttPreferredMode);
+        }
+        updateLexiconMetaUI({
+          termCount: data.termCount || 0,
+          activeCount: data.activeKeytermCount || 0,
+          dirty: false
+        });
+        syncContextPreset(true, true);
+        return true;
+      } catch (err) {
+        showToast('⚠️ Network error saving room lexicon', '#dc2626');
+        return false;
+      } finally {
+        saveRoomLexiconBtn.disabled = false;
+      }
+    }
+
     // Context Preset State
     function syncContextPreset(explicit = true, reconnectIfLive = false) {
       currentPreset = contextPresetSelect.value || defaultPresetForRoom;
@@ -888,12 +1034,12 @@
         localStorage.setItem('spoken_light_context_preset_v2_explicit', '1');
       }
       localStorage.setItem('spoken_light_context_preset', currentPreset);
-      localStorage.setItem('spoken_light_custom_context', customContextText);
+      const unsavedExtra = customContextText !== savedRoomLexiconTerms ? customContextText : '';
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'set_context_preset',
           preset: currentPreset,
-          customContext: customContextText,
+          customContext: unsavedExtra,
           explicit
         }));
       }
@@ -901,7 +1047,7 @@
         audioWs.send(JSON.stringify({
           type: 'set_preset',
           preset: currentPreset,
-          customContext: customContextText,
+          customContext: unsavedExtra,
           explicit
         }));
         if (reconnectIfLive && isStreaming && !useHttpFallback && !isStreamStandby && currentMode !== 'worship') {
@@ -917,13 +1063,35 @@
     }
     contextPresetSelect.value = currentPreset;
     customContextInput.value = customContextText;
-    contextPresetSelect.addEventListener('change', () => {
-      syncContextPreset(true, true);
-      showToast(`🧠 Context preset: ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
+    contextPresetSelect.addEventListener('change', async () => {
+      const saved = await saveRoomLexiconToD1({ preset: contextPresetSelect.value });
+      if (saved) {
+        showToast(`🧠 Saved preset for room "${activeRoom}": ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
+      }
     });
-    customContextInput.addEventListener('change', () => {
-      syncContextPreset(presetExplicitlyChosen, true);
-      showToast('🧠 Custom vocabulary synced to live stream', '#2563eb');
+    customContextInput.addEventListener('input', () => {
+      const isDirty = (customContextInput.value || '').trim() !== savedRoomLexiconTerms;
+      if (isDirty) updateLexiconMetaUI({ dirty: true });
+    });
+    saveRoomLexiconBtn.addEventListener('click', async () => {
+      const ok = await saveRoomLexiconToD1();
+      if (ok) showToast(`💾 Saved room lexicon to D1 for "${activeRoom}"`, '#059669');
+    });
+    includeBasePackToggle.addEventListener('change', async () => {
+      const ok = await saveRoomLexiconToD1({ includeBasePack: includeBasePackToggle.checked });
+      if (ok) showToast(includeBasePackToggle.checked ? '✅ Biblical/WI base pack enabled' : '🎯 Room-only vocabulary enabled', '#2563eb');
+    });
+    toggleArchivePrivacyBtn.addEventListener('click', async () => {
+      const nextOptIn = !archiveOptIn;
+      const ok = await saveRoomLexiconToD1({ archiveOptIn: nextOptIn });
+      if (ok) {
+        showToast(
+          nextOptIn
+            ? '📝 Opt-in cloud transcript archiving enabled for this room'
+            : '🔒 Privacy default restored — 0 spoken words stored in D1',
+          nextOptIn ? '#d97706' : '#059669'
+        );
+      }
     });
 
     // Overlay Style & Scale
@@ -1228,6 +1396,26 @@
           } else if (data.type === 'context_preset_change' && data.preset) {
             currentPreset = data.preset;
             contextPresetSelect.value = currentPreset;
+          } else if (data.type === 'room_lexicon_updated') {
+            savedRoomLexiconTerms = data.terms || '';
+            customContextText = savedRoomLexiconTerms;
+            customContextInput.value = savedRoomLexiconTerms;
+            if (data.preset) {
+              currentPreset = data.preset;
+              contextPresetSelect.value = currentPreset;
+            }
+            includeBasePack = data.includeBasePack !== false;
+            includeBasePackToggle.checked = includeBasePack;
+            updatePrivacyUI(Boolean(data.archiveOptIn));
+            if (typeof data.activeKeytermCount === 'number') {
+              activeKeytermCount = data.activeKeytermCount;
+              updateSttModeUI(sttPreferredMode);
+            }
+            updateLexiconMetaUI({
+              termCount: data.termCount || 0,
+              activeCount: data.activeKeytermCount || 0,
+              dirty: false
+            });
           } else if (data.type === 'viewer_stats') {
             const parts = Object.entries(data.byLanguage || {}).map(([code, count]) => `${count} ${code.toUpperCase()}`);
             const breakdown = parts.length > 0 ? ` (${parts.join(' • ')})` : '';
@@ -1318,7 +1506,8 @@
       if (!isStreaming || useHttpFallback || currentMode === 'worship' || isStreamStandby) return;
       if (audioWs && (audioWs.readyState === WebSocket.OPEN || audioWs.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const customParam = customContextText ? `&customContext=${encodeURIComponent(customContextText)}` : '';
+      const unsavedCustom = customContextText !== savedRoomLexiconTerms ? customContextText : '';
+      const customParam = unsavedCustom ? `&customContext=${encodeURIComponent(unsavedCustom.slice(0, 300))}` : '';
       const explicitParam = presetExplicitlyChosen ? '&presetExplicit=1' : '';
       const streamUrl = `${protocol}//${location.host}/api/stream?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&preset=${encodeURIComponent(currentPreset)}${explicitParam}${customParam}`;
       const sock = new WebSocket(streamUrl);
@@ -1477,7 +1666,8 @@
                 try {
                   const recentHistory = (englishHistory.slice(-2).join(' ') || '').slice(-180);
                   const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
-                  const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
+                  const unsavedCustom = customContextText !== savedRoomLexiconTerms ? customContextText.slice(0, 300) : '';
+                  const b64Custom = unsavedCustom ? btoa(unescape(encodeURIComponent(unsavedCustom))) : '';
 
                   const res = await fetch(`/api/transcribe?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}`, {
                     method: 'POST',
@@ -1751,6 +1941,8 @@
       updateLanguageUI(currentLanguage);
       updateSttModeUI(sttPreferredMode);
       updateOverlayUI(currentOverlayStyle, currentOverlayScale);
+      updatePrivacyUI(false);
+      loadRoomLexiconFromD1();
       connectWebSocket();
     }
 

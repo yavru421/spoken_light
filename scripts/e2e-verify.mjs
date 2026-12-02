@@ -78,18 +78,33 @@ async function run() {
     origin: ORIGIN,
     room: ROOM,
     authGate401: false,
+    lexiconWriteGate401: false,
+    usageAllGate401: false,
     loginOk: false,
+    lexiconIsolation: null,
+    privacyGate403: false,
     nova3: null,
     whisper: null,
     pauseClosure: null,
+    usageMetering: null,
     logoutOk: false
   };
 
-  // 1. Verify unauthenticated write gate returns 401
-  const unauthRes = await fetch(`${ORIGIN}/api/transcribe?room=${encodeURIComponent(ROOM)}`, { method: "POST" });
-  report.authGate401 = unauthRes.status === 401;
-  if (!report.authGate401) {
-    throw new Error(`Expected 401 on unauthenticated /api/transcribe, got ${unauthRes.status}`);
+  // 1. Verify unauthenticated write & cross-room gates return 401
+  const [unauthTrans, unauthLex, unauthUsageAll] = await Promise.all([
+    fetch(`${ORIGIN}/api/transcribe?room=${encodeURIComponent(ROOM)}`, { method: "POST" }),
+    fetch(`${ORIGIN}/api/lexicon?room=${encodeURIComponent(ROOM)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ terms: "unauthorized" })
+    }),
+    fetch(`${ORIGIN}/api/usage?room=all`)
+  ]);
+  report.authGate401 = unauthTrans.status === 401;
+  report.lexiconWriteGate401 = unauthLex.status === 401;
+  report.usageAllGate401 = unauthUsageAll.status === 401;
+  if (!report.authGate401 || !report.lexiconWriteGate401 || !report.usageAllGate401) {
+    throw new Error(`Auth gate mismatch: transcribe=${unauthTrans.status}, lexicon=${unauthLex.status}, usageAll=${unauthUsageAll.status}`);
   }
 
   // 2. Authenticate via owner passcode
@@ -108,6 +123,34 @@ async function run() {
   report.loginOk = true;
 
   try {
+    // 2b. Verify per-room lexicon isolation, persistence, and privacy default gate
+    const calvaryLex = await fetch(`${ORIGIN}/api/lexicon?room=calvary&refresh=1`).then((r) => r.json());
+    const testRoomBefore = await fetch(`${ORIGIN}/api/lexicon?room=${encodeURIComponent(ROOM)}&refresh=1`).then((r) => r.json());
+    const saveLexRes = await fetch(`${ORIGIN}/api/lexicon?room=${encodeURIComponent(ROOM)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({
+        preset: "church",
+        terms: "Pastor Zach, Pastor Jay, Calvary Baptist Church, prosopolempsia, James 2",
+        includeBasePack: true,
+        archiveOptIn: false
+      })
+    }).then((r) => r.json());
+    const archiveBlockedRes = await fetch(`${ORIGIN}/api/archive/start?room=${encodeURIComponent(ROOM)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({ title: "Privacy Gate Test" })
+    });
+    report.privacyGate403 = archiveBlockedRes.status === 403;
+    report.lexiconIsolation = {
+      calvaryTermCount: calvaryLex.termCount,
+      calvaryCleanNoHardwareLeak: !/(soffit|fascia|romex|duckdb|wasapi|menards)/i.test(calvaryLex.terms || ""),
+      testRoomInitialTerms: testRoomBefore.termCount,
+      testRoomSavedOk: Boolean(saveLexRes.ok),
+      testRoomSavedCount: saveLexRes.termCount,
+      testRoomActiveKeyterms: saveLexRes.activeKeytermCount
+    };
+
     // Prepare 16kHz PCM from real Calvary Baptist sermon recording
     const resolvedAudio = path.resolve(AUDIO_PATH);
     if (!fs.existsSync(resolvedAudio)) {
@@ -293,6 +336,21 @@ async function run() {
       lexiconTermsUsed: wJson.lexiconTermsUsed,
       sourceText: wJson.sourceText,
       text: wJson.text
+    };
+
+    // 5b. Wait briefly for non-blocking waitUntil D1 metering writes, then verify /api/usage
+    await sleep(1500);
+    const [usageRoom, usageAll] = await Promise.all([
+      fetch(`${ORIGIN}/api/usage?room=${encodeURIComponent(ROOM)}&days=1`).then((r) => r.json()),
+      fetch(`${ORIGIN}/api/usage?room=all&days=1`, { headers: { Cookie: cookieHeader } }).then((r) => r.json())
+    ]);
+    report.usageMetering = {
+      roomOk: Boolean(usageRoom.ok),
+      allRoomsAuthOk: Boolean(usageAll.ok),
+      summary: usageRoom.summary,
+      byEngine: usageRoom.byEngine,
+      privacy: usageRoom.privacy,
+      recentCount: (usageRoom.recentSessions || []).length
     };
 
     try { boothWs.close(); } catch (_) {}

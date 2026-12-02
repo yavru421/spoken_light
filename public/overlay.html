@@ -898,6 +898,30 @@
       };
     }
 
+    // Keep tablet/TV overlay displays awake via Screen Wake Lock sentinel + visibility/focus re-acquire
+    let overlayWakeLock = null;
+    async function acquireOverlayWakeLock() {
+      if (document.visibilityState !== 'visible') return;
+      if (overlayWakeLock && !overlayWakeLock.released) return;
+      if (!('wakeLock' in navigator) || typeof navigator.wakeLock.request !== 'function') return;
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        overlayWakeLock = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (overlayWakeLock === sentinel) overlayWakeLock = null;
+          if (document.visibilityState === 'visible') {
+            setTimeout(acquireOverlayWakeLock, 400);
+          }
+        });
+      } catch (_) {}
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') acquireOverlayWakeLock();
+    });
+    window.addEventListener('focus', acquireOverlayWakeLock);
+    window.addEventListener('pointerdown', acquireOverlayWakeLock, { passive: true });
+    acquireOverlayWakeLock();
+
     connectWebSocket();
   </script>
 </body>

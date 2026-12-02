@@ -1,5 +1,6 @@
 import { handleAuthAndAdminRoutes, jsonResponse } from "./auth.js";
 import {
+  checkDailySpendAlert,
   handleTelegramGateRoutes,
   isServiceKilled,
   notifyLiveStreamStart,
@@ -593,6 +594,32 @@ const STREAM_IDLE_SILENCE_MS = 35000;    // Close Nova-3 WS after 35s of continu
 const PCM_SILENCE_PEAK_INT16 = 450;      // ~1.4% full-scale peak threshold for server-side silence backstop
 const PCM_SILENCE_RMS_INT16 = 130;
 
+// Operational cost metering constants (Cloudflare Workers AI published rates)
+const USAGE_RATES_USD_PER_SEC = {
+  "nova-3": 0.0052 / 60,        // ~$0.0052/min streaming Deepgram Nova-3 WS
+  "whisper-turbo": 0.0005 / 60, // ~$0.0005/min (~45 Neurons/min) Whisper Large v3 Turbo
+  "whisper": 0.00045 / 60
+};
+const M2M100_USD_PER_TRANSLATION = 0.00002;
+const NEURONS_PER_USD = 1000 / 0.011; // $0.011 per 1,000 Neurons
+const WHISPER_BATCH_IDLE_ROLLOVER_MS = 2 * 60 * 1000;
+const WHISPER_BATCH_FLUSH_INTERVAL_MS = 60 * 1000;
+
+function estimateUsageCost(engine, activeAudioSeconds, translatedCaptionsCount = 0) {
+  const sec = Math.max(0, Number(activeAudioSeconds) || 0);
+  const rate = USAGE_RATES_USD_PER_SEC[engine] ?? USAGE_RATES_USD_PER_SEC["nova-3"];
+  const costUsd = +(sec * rate + Math.max(0, translatedCaptionsCount) * M2M100_USD_PER_TRANSLATION).toFixed(6);
+  const neurons = Math.round(costUsd * NEURONS_PER_USD * 10) / 10;
+  return { costUsd, neurons };
+}
+
+function makeUsageId(prefix = "use") {
+  const rand = new Uint8Array(6);
+  crypto.getRandomValues(rand);
+  const hex = Array.from(rand, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}_${Date.now().toString(36)}_${hex}`;
+}
+
 function parseLexiconTerms(raw) {
   if (!raw || typeof raw !== "string") return [];
   return raw
@@ -694,6 +721,45 @@ async function ensureTables(db) {
         theological_context TEXT NOT NULL,
         context_string TEXT
       );
+      CREATE TABLE IF NOT EXISTS room_lexicons (
+        tenant_id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL DEFAULT '',
+        preset TEXT NOT NULL DEFAULT 'general',
+        terms TEXT NOT NULL DEFAULT '',
+        include_base_pack INTEGER NOT NULL DEFAULT 1,
+        archive_opt_in INTEGER NOT NULL DEFAULT 0,
+        updated_by TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS lexicon_packs (
+        pack_key TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        terms TEXT NOT NULL,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS usage_ledger (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT 'calvary',
+        account_id TEXT,
+        room_slug TEXT,
+        engine TEXT NOT NULL DEFAULT 'nova-3',
+        active_audio_seconds REAL NOT NULL DEFAULT 0,
+        delta_seconds INTEGER NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        estimated_neurons REAL NOT NULL DEFAULT 0,
+        captions_count INTEGER NOT NULL DEFAULT 0,
+        peak_viewers INTEGER NOT NULL DEFAULT 0,
+        languages_json TEXT NOT NULL DEFAULT '[]',
+        avg_translate_ms INTEGER NOT NULL DEFAULT 0,
+        error_count INTEGER NOT NULL DEFAULT 0,
+        close_reason TEXT,
+        reason TEXT NOT NULL DEFAULT 'stream_session',
+        external_ref TEXT UNIQUE,
+        started_at INTEGER,
+        ended_at INTEGER,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Seed default context if empty
@@ -751,8 +817,19 @@ export class CaptionDurableObject {
     this.d1Context = "";
     this.d1TheologicalContext = "";
     this.d1ContextFetchedAt = 0;
+    this.roomLexiconLoadedTenant = null;
+    this.roomLexiconTerms = "";
+    this.roomLexiconPreset = null;
+    this.includeBasePack = true;
+    this.archiveOptIn = false;
+    this.roomLexiconUpdatedAt = null;
+    this.basePackBiblical = "";
+    this.basePackWisconsin = "";
     this.activeKeyterms = [];
     this.activeKeytermMode = "none";
+    this.whisperMeterBatch = null;
+    this.whisperLastFlushAt = 0;
+    this.lastOriginUrl = "https://spokenlight.dondlingergc.com";
     this.overlayStyle = "broadcast";
     this.overlayScale = 1.0;
     this.sourceLanguage = "en";
@@ -815,7 +892,8 @@ export class CaptionDurableObject {
   async loadD1LexiconContext(force = false) {
     if (!this.env.DB) return this.d1Context || "";
     const now = Date.now();
-    if (!force && this.d1ContextFetchedAt > 0 && (now - this.d1ContextFetchedAt) < D1_CONTEXT_TTL_MS) {
+    const tenantChanged = this.roomLexiconLoadedTenant !== this.tenantId;
+    if (!force && !tenantChanged && this.d1ContextFetchedAt > 0 && (now - this.d1ContextFetchedAt) < D1_CONTEXT_TTL_MS) {
       return this.d1Context || "";
     }
     try {
@@ -823,13 +901,63 @@ export class CaptionDurableObject {
         await ensureTables(this.env.DB);
         this.tablesEnsured = true;
       }
-      const row = await this.env.DB.prepare(
-        "SELECT theological_context, context_string FROM context ORDER BY id DESC LIMIT 1"
-      ).first();
-      if (row) {
-        this.d1TheologicalContext = (row.theological_context || "").trim();
-        this.d1Context = (row.context_string || row.theological_context || "").trim();
+      const [roomRes, packsRes] = await this.env.DB.batch([
+        this.env.DB.prepare(
+          "SELECT tenant_id, preset, terms, include_base_pack, archive_opt_in, updated_at FROM room_lexicons WHERE tenant_id = ? LIMIT 1"
+        ).bind(this.tenantId),
+        this.env.DB.prepare(
+          "SELECT pack_key, terms FROM lexicon_packs WHERE pack_key IN ('biblical_core', 'wisconsin_local')"
+        )
+      ]);
+
+      const roomRow = roomRes?.results?.[0] || null;
+      if (roomRow) {
+        this.roomLexiconTerms = (roomRow.terms || "").trim();
+        this.roomLexiconPreset = roomRow.preset ? normalizeContextPreset(roomRow.preset) : null;
+        this.includeBasePack = roomRow.include_base_pack !== 0;
+        this.archiveOptIn = roomRow.archive_opt_in === 1;
+        this.roomLexiconUpdatedAt = roomRow.updated_at || null;
+        if (!this.contextPresetExplicit && this.roomLexiconPreset) {
+          this.contextPreset = this.roomLexiconPreset;
+        }
+      } else {
+        // Strict tenant isolation: unconfigured rooms NEVER inherit Calvary's custom terms
+        this.roomLexiconTerms = "";
+        this.roomLexiconPreset = null;
+        this.includeBasePack = true;
+        this.archiveOptIn = false;
+        this.roomLexiconUpdatedAt = null;
       }
+
+      let biblicalPack = "";
+      let wisconsinPack = "";
+      for (const p of packsRes?.results || []) {
+        if (p.pack_key === "biblical_core") biblicalPack = (p.terms || "").trim();
+        if (p.pack_key === "wisconsin_local") wisconsinPack = (p.terms || "").trim();
+      }
+      this.basePackBiblical = biblicalPack;
+      this.basePackWisconsin = wisconsinPack;
+
+      // Legacy fallback only for calvary if room_lexicons was not yet seeded
+      if (!roomRow && this.tenantId === "calvary") {
+        const legacyRow = await this.env.DB.prepare(
+          "SELECT theological_context, context_string FROM context ORDER BY id DESC LIMIT 1"
+        ).first().catch(() => null);
+        if (legacyRow) {
+          this.roomLexiconTerms = (legacyRow.theological_context || legacyRow.context_string || "").trim();
+        }
+      }
+
+      this.d1TheologicalContext = this.roomLexiconTerms;
+      const mergedParts = [this.roomLexiconTerms];
+      if (this.includeBasePack) {
+        if (this.getEffectivePreset() === "church" || isChurchTenant(this.tenantId)) {
+          if (this.basePackBiblical) mergedParts.push(this.basePackBiblical);
+        }
+        if (this.basePackWisconsin) mergedParts.push(this.basePackWisconsin);
+      }
+      this.d1Context = mergedParts.filter(Boolean).join(", ");
+      this.roomLexiconLoadedTenant = this.tenantId;
       this.d1ContextFetchedAt = now;
     } catch (err) {
       console.warn("D1 lexicon fetch failed:", err?.message || err);
@@ -850,25 +978,32 @@ export class CaptionDurableObject {
       }
     };
 
-    // Priority 1: Live booth custom vocabulary
+    // Priority 1: Live booth unsaved custom vocabulary (if distinct from saved room lexicon)
     pushTerms(parseLexiconTerms(customKeywords || this.customContext || ""));
 
-    // Priority 2: Recently spoken scriptures
-    const recentHint = this.getRecentScriptureHint();
-    if (recentHint) pushTerms(parseLexiconTerms(recentHint));
+    // Priority 2: Room's persisted D1 lexicon (strictly scoped to this.tenantId)
+    pushTerms(parseLexiconTerms(this.roomLexiconTerms || ""));
 
-    // Priority 3: Live D1 spoken_light_lexicon context table
-    const d1Terms = parseLexiconTerms(this.d1Context || this.d1TheologicalContext || "");
-    if (activePreset === "church" || isChurchTenant(this.tenantId)) {
-      pushTerms(d1Terms);
-    } else if (d1Terms.length > 0) {
-      // Even in general/community rooms, preserve proper nouns & local Wisconsin/DGC lexicon terms
-      pushTerms(d1Terms.filter((t) => /^[A-Z]/.test(t)));
+    // Priority 3: Recently spoken scriptures (church mode only)
+    const isChurchContext = activePreset === "church" || isChurchTenant(this.tenantId);
+    if (isChurchContext) {
+      const recentHint = this.getRecentScriptureHint();
+      if (recentHint) pushTerms(parseLexiconTerms(recentHint));
     }
 
-    // Priority 4: Core Calvary / Biblical anchor terms if D1 was sparse
-    if (activePreset === "church" && out.length < 12) {
-      pushTerms(["Pastor Jay", "Calvary Baptist Church", "Jesus Christ", "Holy Spirit", "Scripture", "Gospel", "Old Testament", "New Testament"]);
+    // Priority 4: Optional reusable global base packs (opt-outable per room)
+    if (this.includeBasePack) {
+      if (isChurchContext && this.basePackBiblical) {
+        pushTerms(parseLexiconTerms(this.basePackBiblical));
+      }
+      if (this.basePackWisconsin) {
+        pushTerms(parseLexiconTerms(this.basePackWisconsin));
+      }
+    }
+
+    // Priority 5: Minimal Biblical anchor terms if church mode has no terms configured
+    if (activePreset === "church" && out.length < 8) {
+      pushTerms(["Jesus Christ", "Holy Spirit", "Scripture", "Gospel", "Old Testament", "New Testament"]);
     }
 
     // Enforce Deepgram Nova-3 ~450-token safety cap
@@ -913,7 +1048,7 @@ export class CaptionDurableObject {
     const parts = [];
     if (selected.length > 0) {
       const lead = activePreset === "church"
-        ? "Calvary Baptist Church sermon vocabulary:"
+        ? (this.tenantId === "calvary" ? "Calvary Baptist Church sermon vocabulary:" : "Church sermon vocabulary:")
         : "Live broadcast vocabulary:";
       parts.push(`${lead} ${selected.join(", ")}.`);
     } else {
@@ -932,6 +1067,171 @@ export class CaptionDurableObject {
     };
   }
 
+  async recordUsageLedgerEntry({
+    id,
+    tenantId,
+    engine,
+    activeAudioSeconds,
+    captionsCount = 0,
+    translatedCount = 0,
+    peakViewers = 0,
+    languages = [],
+    avgTranslateMs = 0,
+    errorCount = 0,
+    closeReason = "closed",
+    startedAt = Date.now(),
+    endedAt = Date.now()
+  }) {
+    if (!this.env.DB) return;
+    try {
+      const cleanSec = Math.max(0, +(Number(activeAudioSeconds) || 0).toFixed(2));
+      const cleanEngine = engine || "nova-3";
+      const { costUsd, neurons } = estimateUsageCost(cleanEngine, cleanSec, translatedCount || captionsCount);
+      const langsArr = Array.from(new Set((Array.isArray(languages) ? languages : []).filter(Boolean))).sort();
+      const rowId = id || makeUsageId(cleanEngine === "nova-3" ? "n3" : "wt");
+      const roomSlug = (tenantId || this.tenantId || "calvary").toLowerCase();
+      const deltaSec = -Math.round(cleanSec);
+      const reason = cleanEngine === "nova-3" ? "stream_session" : "whisper_batch";
+
+      await this.env.DB.prepare(`
+        INSERT INTO usage_ledger (
+          id, tenant_id, account_id, room_slug, engine,
+          active_audio_seconds, delta_seconds, estimated_cost_usd, estimated_neurons,
+          captions_count, peak_viewers, languages_json, avg_translate_ms,
+          error_count, close_reason, reason, started_at, ended_at
+        )
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          active_audio_seconds = excluded.active_audio_seconds,
+          delta_seconds = excluded.delta_seconds,
+          estimated_cost_usd = excluded.estimated_cost_usd,
+          estimated_neurons = excluded.estimated_neurons,
+          captions_count = excluded.captions_count,
+          peak_viewers = MAX(usage_ledger.peak_viewers, excluded.peak_viewers),
+          languages_json = excluded.languages_json,
+          avg_translate_ms = excluded.avg_translate_ms,
+          error_count = excluded.error_count,
+          close_reason = excluded.close_reason,
+          ended_at = excluded.ended_at
+      `).bind(
+        rowId,
+        roomSlug,
+        roomSlug,
+        cleanEngine,
+        cleanSec,
+        deltaSec,
+        costUsd,
+        neurons,
+        Math.max(0, Math.round(captionsCount || 0)),
+        Math.max(0, Math.round(peakViewers || 0)),
+        JSON.stringify(langsArr),
+        Math.max(0, Math.round(avgTranslateMs || 0)),
+        Math.max(0, Math.round(errorCount || 0)),
+        closeReason || null,
+        reason,
+        startedAt || Date.now(),
+        endedAt || Date.now()
+      ).run();
+
+      // Non-blocking daily spend alert check (max 1 alert/day if spend >= $2.00)
+      await checkDailySpendAlert(this.env, this.lastOriginUrl);
+    } catch (err) {
+      console.error("usage_ledger write error:", err?.message || err);
+    }
+  }
+
+  recordWhisperUsageChunk({
+    engine = "whisper-turbo",
+    audioSeconds = 0,
+    captionsCount = 0,
+    translatedCount = 0,
+    translateMs = 0,
+    languages = [],
+    errorCount = 0
+  }) {
+    const now = Date.now();
+    const viewerStats = this.getCurrentViewerStats();
+    const shouldRollover = !this.whisperMeterBatch
+      || this.whisperMeterBatch.tenantId !== this.tenantId
+      || this.whisperMeterBatch.engine !== engine
+      || (now - this.whisperMeterBatch.lastUpdatedAt) >= WHISPER_BATCH_IDLE_ROLLOVER_MS;
+
+    if (shouldRollover && this.whisperMeterBatch) {
+      const prevBatch = this.whisperMeterBatch;
+      this.whisperMeterBatch = null;
+      this.state.waitUntil(this.flushWhisperUsageBatch("idle_rollover", prevBatch));
+    }
+
+    const isFirstChunk = !this.whisperMeterBatch;
+    if (isFirstChunk) {
+      this.whisperMeterBatch = {
+        id: makeUsageId("wt"),
+        tenantId: this.tenantId,
+        engine,
+        startedAt: now,
+        lastUpdatedAt: now,
+        audioSeconds: 0,
+        captionsCount: 0,
+        translatedCount: 0,
+        translateMsSum: 0,
+        translateMsCount: 0,
+        peakViewers: viewerStats.totalViewers,
+        languages: new Set([...viewerStats.activeLanguages]),
+        errorCount: 0
+      };
+    }
+
+    const b = this.whisperMeterBatch;
+    b.lastUpdatedAt = now;
+    b.audioSeconds = +(b.audioSeconds + Math.max(0, Number(audioSeconds) || 0)).toFixed(2);
+    b.captionsCount += captionsCount;
+    b.translatedCount += translatedCount;
+    if (translateMs > 0) {
+      b.translateMsSum += translateMs;
+      b.translateMsCount++;
+    }
+    b.peakViewers = Math.max(b.peakViewers, viewerStats.totalViewers);
+    for (const l of languages) {
+      if (l) b.languages.add(l);
+    }
+    for (const l of viewerStats.activeLanguages) {
+      if (l) b.languages.add(l);
+    }
+    b.errorCount += errorCount;
+
+    // Flush immediately on first chunk (so short/single-clip tests & live /stats see it)
+    // and then at most once every 60s via upsert into the SAME session row!
+    if (isFirstChunk || errorCount > 0 || (now - this.whisperLastFlushAt) >= WHISPER_BATCH_FLUSH_INTERVAL_MS) {
+      this.whisperLastFlushAt = now;
+      this.state.waitUntil(this.flushWhisperUsageBatch("active_batch", b, false));
+    }
+  }
+
+  async flushWhisperUsageBatch(closeReason = "batch_flush", targetBatch = null, clearAfter = true) {
+    const b = targetBatch || this.whisperMeterBatch;
+    if (!b) return;
+    if (clearAfter && b === this.whisperMeterBatch) {
+      this.whisperMeterBatch = null;
+    }
+    if (b.audioSeconds <= 0 && b.captionsCount === 0 && b.errorCount === 0) return;
+    const avgMs = b.translateMsCount > 0 ? Math.round(b.translateMsSum / b.translateMsCount) : 0;
+    await this.recordUsageLedgerEntry({
+      id: b.id,
+      tenantId: b.tenantId,
+      engine: b.engine,
+      activeAudioSeconds: b.audioSeconds,
+      captionsCount: b.captionsCount,
+      translatedCount: b.translatedCount,
+      peakViewers: b.peakViewers,
+      languages: Array.from(b.languages),
+      avgTranslateMs: avgMs,
+      errorCount: b.errorCount,
+      closeReason,
+      startedAt: b.startedAt,
+      endedAt: b.lastUpdatedAt || Date.now()
+    });
+  }
+
   getRecentScriptureHint() {
     const now = Date.now();
     this.recentScriptures = (this.recentScriptures || []).filter(s => (now - s.timestamp) < 180000);
@@ -946,6 +1246,10 @@ export class CaptionDurableObject {
   }
 
   async alarm() {
+    // Flush any pending Whisper Turbo usage batch on alarm wakeup
+    if (this.whisperMeterBatch) {
+      await this.flushWhisperUsageBatch("alarm_flush");
+    }
     // Check if recording is still active and soundboard laptop has been idle >= 15 minutes
     if (this.isRecordingArchive && this.currentSermonId) {
       const idleMs = Date.now() - this.lastAudioActivityTime;
@@ -1041,6 +1345,9 @@ export class CaptionDurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      this.lastOriginUrl = url.origin;
+    }
 
     // Dynamic Tenant Resolution from room, tenant query param, or header
     const reqTenant = url.searchParams.get("room") || url.searchParams.get("tenant") || request.headers.get("X-Tenant-ID");
@@ -1095,22 +1402,34 @@ export class CaptionDurableObject {
     }
 
     if (url.pathname === "/api/stats") {
+      await this.loadD1LexiconContext();
       const sockets = this.state.getWebSockets ? this.state.getWebSockets().length : 0;
+      const viewerStats = this.getCurrentViewerStats();
+      const roomTermCount = parseLexiconTerms(this.roomLexiconTerms || "").length;
+      const computedKeyterms = this.activeKeyterms.length > 0
+        ? this.activeKeyterms.length
+        : this.buildKeytermList(this.customContext, this.getEffectivePreset()).length;
       return new Response(JSON.stringify({
         tenantId: this.tenantId,
         mode: this.currentMode,
         sttEngine: this.activeSttEngine,
         sttPreferredMode: this.sttPreferredMode,
         contextPreset: this.getEffectivePreset(),
-        activeKeytermCount: this.activeKeyterms.length,
+        activeKeytermCount: computedKeyterms,
         activeKeytermMode: this.activeKeytermMode,
+        roomTermCount,
+        includeBasePack: this.includeBasePack,
+        archiveOptIn: this.archiveOptIn,
         d1ContextLoaded: Boolean(this.d1Context && this.d1Context.length > 0),
         activeAudioStreams: this.activeStreamSessions.size,
+        whisperBatchPendingSec: this.whisperMeterBatch ? this.whisperMeterBatch.audioSeconds : 0,
         lastTranslateMs: this.lastTranslateMs,
         lastStreamError: this.lastStreamError,
         sourceLanguage: this.sourceLanguage,
         targetLanguage: this.targetLanguage,
         activeSockets: sockets,
+        activeViewers: viewerStats.totalViewers,
+        activeOverlays: viewerStats.totalOverlays,
         isRecording: this.isRecordingArchive,
         currentSermonId: this.currentSermonId,
         currentChapter: this.currentChapterTitle
@@ -1142,6 +1461,17 @@ export class CaptionDurableObject {
       try {
         let body = {};
         try { body = await request.json(); } catch(e) {}
+        await this.loadD1LexiconContext();
+        if (!this.archiveOptIn && body.optIn !== true) {
+          return new Response(JSON.stringify({
+            success: false,
+            code: "ARCHIVE_OPT_IN_REQUIRED",
+            error: "Transcript archiving is OFF by default for pastoral privacy. Enable opt-in archiving in Sound Booth first."
+          }), {
+            status: 403,
+            headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+          });
+        }
         const sermonId = "sermon_" + Date.now();
         const now = new Date();
         const dateStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -1256,10 +1586,10 @@ export class CaptionDurableObject {
         `;
         let stmt;
         if (filterTenant && filterTenant !== "all") {
-          query += " WHERE s.tenant_id = ? AND (s.status != 'recording' OR s.word_count > 0 OR s.duration_seconds > 60) ORDER BY s.created_at DESC LIMIT 50";
+          query += " WHERE s.tenant_id = ? AND (s.status NOT IN ('recording', 'abandoned') OR s.word_count > 0) ORDER BY s.created_at DESC LIMIT 50";
           stmt = this.env.DB.prepare(query).bind(filterTenant);
         } else {
-          query += " WHERE (s.status != 'recording' OR s.word_count > 0 OR s.duration_seconds > 60) ORDER BY s.created_at DESC LIMIT 50";
+          query += " WHERE (s.status NOT IN ('recording', 'abandoned') OR s.word_count > 0) ORDER BY s.created_at DESC LIMIT 50";
           stmt = this.env.DB.prepare(query);
         }
 
@@ -1426,20 +1756,151 @@ export class CaptionDurableObject {
       }
     }
 
-    if (url.pathname === "/api/context" && request.method === "GET") {
+    if (url.pathname === "/api/lexicon" && request.method === "GET") {
       try {
-        if (!this.tablesEnsured && this.env.DB) {
-          await ensureTables(this.env.DB);
-          this.tablesEnsured = true;
-        }
-        let ctxRow = null;
-        if (this.env.DB) {
-          ctxRow = await this.env.DB.prepare("SELECT theological_context, context_string FROM context ORDER BY id DESC LIMIT 1").first();
-        }
+        await this.loadD1LexiconContext(url.searchParams.get("refresh") === "1");
+        const activePreset = this.getEffectivePreset();
+        const keyterms = this.buildKeytermList("", activePreset);
+        const roomTermsArr = parseLexiconTerms(this.roomLexiconTerms || "");
         return new Response(JSON.stringify({
           ok: true,
-          theological_context: ctxRow ? ctxRow.theological_context : (this.d1Context || ""),
-          context_string: ctxRow ? ctxRow.context_string : (this.d1Context || "")
+          tenantId: this.tenantId,
+          preset: activePreset,
+          terms: this.roomLexiconTerms || "",
+          termCount: roomTermsArr.length,
+          includeBasePack: this.includeBasePack,
+          archiveOptIn: this.archiveOptIn,
+          activeKeytermCount: keyterms.length,
+          updatedAt: this.roomLexiconUpdatedAt,
+          basePacks: {
+            biblicalCount: parseLexiconTerms(this.basePackBiblical || "").length,
+            wisconsinCount: parseLexiconTerms(this.basePackWisconsin || "").length
+          }
+        }), {
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+    }
+
+    if ((url.pathname === "/api/lexicon" || url.pathname === "/api/privacy") && request.method === "POST") {
+      try {
+        await this.loadD1LexiconContext();
+        const body = await request.json().catch(() => ({}));
+        const nextTerms = typeof body.terms === "string"
+          ? body.terms.trim().slice(0, 4000)
+          : this.roomLexiconTerms;
+        const nextPreset = typeof body.preset === "string"
+          ? normalizeContextPreset(body.preset)
+          : this.getEffectivePreset();
+        const nextIncludeBasePack = typeof body.includeBasePack === "boolean"
+          ? body.includeBasePack
+          : this.includeBasePack;
+        const nextArchiveOptIn = typeof body.archiveOptIn === "boolean"
+          ? body.archiveOptIn
+          : this.archiveOptIn;
+        const updatedBy = (request.headers.get("X-Booth-Operator") || "booth").slice(0, 80);
+
+        if (this.env.DB) {
+          await this.env.DB.prepare(`
+            INSERT INTO room_lexicons (tenant_id, display_name, preset, terms, include_base_pack, archive_opt_in, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(tenant_id) DO UPDATE SET
+              preset = excluded.preset,
+              terms = excluded.terms,
+              include_base_pack = excluded.include_base_pack,
+              archive_opt_in = excluded.archive_opt_in,
+              updated_by = excluded.updated_by,
+              updated_at = CURRENT_TIMESTAMP
+          `).bind(
+            this.tenantId,
+            this.tenantId === "calvary" ? "Calvary Baptist Church" : this.tenantId,
+            nextPreset,
+            nextTerms,
+            nextIncludeBasePack ? 1 : 0,
+            nextArchiveOptIn ? 1 : 0,
+            updatedBy
+          ).run();
+        }
+
+        this.roomLexiconTerms = nextTerms;
+        this.roomLexiconPreset = nextPreset;
+        this.contextPreset = nextPreset;
+        if (typeof body.preset === "string") this.contextPresetExplicit = true;
+        this.includeBasePack = nextIncludeBasePack;
+        this.archiveOptIn = nextArchiveOptIn;
+        if (typeof body.terms === "string") {
+          this.customContext = "";
+        }
+        this.roomLexiconUpdatedAt = new Date().toISOString();
+        this.roomLexiconLoadedTenant = this.tenantId;
+        this.d1ContextFetchedAt = Date.now();
+        this.d1TheologicalContext = nextTerms;
+        const mergedParts = [nextTerms];
+        if (nextIncludeBasePack) {
+          if ((nextPreset === "church" || isChurchTenant(this.tenantId)) && this.basePackBiblical) {
+            mergedParts.push(this.basePackBiblical);
+          }
+          if (this.basePackWisconsin) mergedParts.push(this.basePackWisconsin);
+        }
+        this.d1Context = mergedParts.filter(Boolean).join(", ");
+        this.activeKeyterms = this.buildKeytermList(this.customContext, nextPreset);
+        this.persistRoomConfig();
+
+        // If operator disabled transcript archiving while a recording was active, finalize it cleanly
+        if (!nextArchiveOptIn && this.isRecordingArchive && this.currentSermonId) {
+          await this.finalizeActiveSermon();
+        }
+
+        const roomTermCount = parseLexiconTerms(nextTerms).length;
+        this.broadcast({
+          type: "room_lexicon_updated",
+          tenantId: this.tenantId,
+          preset: nextPreset,
+          terms: nextTerms,
+          termCount: roomTermCount,
+          includeBasePack: nextIncludeBasePack,
+          archiveOptIn: nextArchiveOptIn,
+          activeKeytermCount: this.activeKeyterms.length,
+          updatedAt: this.roomLexiconUpdatedAt
+        });
+
+        return new Response(JSON.stringify({
+          ok: true,
+          tenantId: this.tenantId,
+          preset: nextPreset,
+          terms: nextTerms,
+          termCount: roomTermCount,
+          includeBasePack: nextIncludeBasePack,
+          archiveOptIn: nextArchiveOptIn,
+          activeKeytermCount: this.activeKeyterms.length,
+          updatedAt: this.roomLexiconUpdatedAt
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      } catch (err) {
+        return new Response(JSON.stringify({ ok: false, error: err.message }), {
+          status: 500,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+    }
+
+    if (url.pathname === "/api/context" && request.method === "GET") {
+      try {
+        await this.loadD1LexiconContext();
+        return new Response(JSON.stringify({
+          ok: true,
+          tenantId: this.tenantId,
+          theological_context: this.roomLexiconTerms || "",
+          context_string: this.d1Context || "",
+          includeBasePack: this.includeBasePack,
+          archiveOptIn: this.archiveOptIn
         }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
         });
@@ -1453,25 +1914,41 @@ export class CaptionDurableObject {
 
     if (url.pathname === "/api/context" && request.method === "POST") {
       try {
-        if (!this.tablesEnsured && this.env.DB) {
-          await ensureTables(this.env.DB);
-          this.tablesEnsured = true;
-        }
+        await this.loadD1LexiconContext();
         const body = await request.json();
-        const newContext = (body.theological_context || body.context_string || body.context || "").trim();
+        const newContext = (body.theological_context || body.context_string || body.context || "").trim().slice(0, 4000);
         if (!newContext) {
           return new Response(JSON.stringify({ ok: false, error: "Context string required" }), {
             status: 400,
             headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
           });
         }
+        const updatedBy = (request.headers.get("X-Booth-Operator") || "api_context").slice(0, 80);
         if (this.env.DB) {
-          await this.env.DB.prepare("INSERT INTO context (theological_context, context_string) VALUES (?, ?)")
-            .bind(newContext, newContext).run();
+          await this.env.DB.prepare(`
+            INSERT INTO room_lexicons (tenant_id, display_name, preset, terms, include_base_pack, archive_opt_in, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(tenant_id) DO UPDATE SET
+              terms = excluded.terms,
+              updated_by = excluded.updated_by,
+              updated_at = CURRENT_TIMESTAMP
+          `).bind(
+            this.tenantId,
+            this.tenantId === "calvary" ? "Calvary Baptist Church" : this.tenantId,
+            this.getEffectivePreset(),
+            newContext,
+            this.includeBasePack ? 1 : 0,
+            this.archiveOptIn ? 1 : 0,
+            updatedBy
+          ).run();
         }
+        this.roomLexiconTerms = newContext;
+        this.d1TheologicalContext = newContext;
         this.d1Context = newContext;
+        this.roomLexiconLoadedTenant = this.tenantId;
         this.d1ContextFetchedAt = Date.now();
-        return new Response(JSON.stringify({ ok: true, message: "Theological context updated", context: newContext }), {
+        this.activeKeyterms = this.buildKeytermList(this.customContext, this.getEffectivePreset());
+        return new Response(JSON.stringify({ ok: true, tenantId: this.tenantId, message: "Room lexicon updated", context: newContext }), {
           status: 200,
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
         });
@@ -1536,9 +2013,12 @@ export class CaptionDurableObject {
           : (this.sourceLanguage || "en");
 
         const tWhisper0 = Date.now();
+        const audioSeconds = Math.max(0.1, +(((wavBuffer.byteLength - 44) / 32000)).toFixed(2));
         const audioBase64 = arrayBufferToBase64(wavBuffer);
         let response;
         let whisperModel = "@cf/openai/whisper-large-v3-turbo";
+        let whisperEngineTag = "whisper-turbo";
+        let whisperErrors = 0;
         const turboPayload = {
           audio: audioBase64,
           vad_filter: true,
@@ -1557,10 +2037,12 @@ export class CaptionDurableObject {
         } catch (e1) {
           console.warn("Whisper Turbo fallback triggered:", e1?.message || e1);
           whisperModel = "@cf/openai/whisper";
+          whisperEngineTag = "whisper";
           try {
             const audioArray = Array.from(new Uint8Array(wavBuffer));
             response = await this.env.AI.run("@cf/openai/whisper", { audio: audioArray });
           } catch (e2) {
+            whisperErrors++;
             console.error("Whisper inference error:", e1?.message, e2?.message);
           }
         }
@@ -1623,6 +2105,18 @@ export class CaptionDurableObject {
               const translateMs = Date.now() - tTrans0;
               this.lastTranslateMs = translateMs;
               const primaryText = translations[primaryLang] || captionText;
+              const translatedLangs = Object.keys(translations || {}).filter((l) => l !== detectedSourceLang);
+
+              // Non-blocking batched Whisper usage metering (0ms added to HTTP response)
+              this.recordWhisperUsageChunk({
+                engine: whisperEngineTag,
+                audioSeconds,
+                captionsCount: 1,
+                translatedCount: translatedLangs.length,
+                translateMs,
+                languages: [detectedSourceLang, primaryLang, ...translatedLangs],
+                errorCount: whisperErrors
+              });
 
               // 6. Record to D1 if sermon archive recording is active
               if (this.isRecordingArchive && this.currentSermonId) {
@@ -1692,6 +2186,17 @@ export class CaptionDurableObject {
           }
         }
 
+        // Meter non-captioned audio chunks (e.g. silence/filtered/error) without hot-path blocking
+        this.recordWhisperUsageChunk({
+          engine: whisperEngineTag,
+          audioSeconds,
+          captionsCount: 0,
+          translatedCount: 0,
+          translateMs: 0,
+          languages: [detectedSourceLang, this.targetLanguage || "es"],
+          errorCount: whisperErrors
+        });
+
         return new Response(JSON.stringify({ ok: true, text: "", whisperModel, whisperMs }), {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
         });
@@ -1709,6 +2214,9 @@ export class CaptionDurableObject {
       this.lastInterimText = "";
       this.interimSeq++;
       this.closeAllAudioStreams("remote_kill");
+      if (this.whisperMeterBatch) {
+        this.state.waitUntil(this.flushWhisperUsageBatch("remote_kill"));
+      }
       this.broadcast({ type: "clear", reason: "remote_kill" });
       this.broadcast({ type: "force_stop" });
       return new Response(JSON.stringify({ ok: true }), {
@@ -1870,6 +2378,26 @@ export class CaptionDurableObject {
     let lastSpeechAudioAt = openedAt;
     let lastTranscriptAt = openedAt;
     const pendingAudioFrames = [];
+    const initialViewerStats = this.getCurrentViewerStats();
+    const sessionMetrics = {
+      id: makeUsageId("n3"),
+      tenantId: this.tenantId,
+      startedAt: openedAt,
+      connectedAt: 0,
+      audioBytesSent: 0,
+      captionsCount: 0,
+      translatedCount: 0,
+      translateMsSum: 0,
+      translateMsCount: 0,
+      peakViewers: initialViewerStats.totalViewers,
+      languages: new Set([
+        this.sourceLanguage === "auto" ? "en" : normalizeLanguage(this.sourceLanguage || "en"),
+        normalizeLanguage(this.targetLanguage || "es"),
+        ...initialViewerStats.activeLanguages
+      ]),
+      errorCount: 0,
+      persisted: false
+    };
 
     const session = {
       close: (reason = "closed") => {
@@ -1884,6 +2412,40 @@ export class CaptionDurableObject {
           dgWs = null;
         }
         try { server.close(1000, reason); } catch (_) {}
+
+        if (!sessionMetrics.persisted) {
+          sessionMetrics.persisted = true;
+          const endedAt = Date.now();
+          const pcmSec = sessionMetrics.audioBytesSent / 32000;
+          const wallSec = sessionMetrics.connectedAt > 0
+            ? Math.max(0, (endedAt - sessionMetrics.connectedAt) / 1000)
+            : 0;
+          const activeAudioSec = +(Math.max(pcmSec, wallSec)).toFixed(2);
+          const shouldLog = sessionMetrics.connectedAt > 0 || sessionMetrics.audioBytesSent > 0 || sessionMetrics.errorCount > 0;
+          if (shouldLog) {
+            const viewerNow = this.getCurrentViewerStats();
+            const peakViewers = Math.max(sessionMetrics.peakViewers, viewerNow.totalViewers);
+            for (const l of viewerNow.activeLanguages) sessionMetrics.languages.add(l);
+            const avgTranslateMs = sessionMetrics.translateMsCount > 0
+              ? Math.round(sessionMetrics.translateMsSum / sessionMetrics.translateMsCount)
+              : 0;
+            this.state.waitUntil(this.recordUsageLedgerEntry({
+              id: sessionMetrics.id,
+              tenantId: sessionMetrics.tenantId,
+              engine: "nova-3",
+              activeAudioSeconds: activeAudioSec,
+              captionsCount: sessionMetrics.captionsCount,
+              translatedCount: sessionMetrics.translatedCount,
+              peakViewers,
+              languages: Array.from(sessionMetrics.languages),
+              avgTranslateMs,
+              errorCount: sessionMetrics.errorCount,
+              closeReason: reason,
+              startedAt: sessionMetrics.startedAt,
+              endedAt
+            }));
+          }
+        }
       }
     };
     this.activeStreamSessions.add(session);
@@ -1907,6 +2469,7 @@ export class CaptionDurableObject {
         }
         dgWs = opened.ws;
         dgWs.accept();
+        sessionMetrics.connectedAt = Date.now();
         this.activeSttEngine = `nova-3 (${opened.profile})`;
         this.activeKeyterms = keyterms;
         this.activeKeytermMode = opened.keytermMode;
@@ -1914,7 +2477,10 @@ export class CaptionDurableObject {
         // Flush any early PCM frames buffered during WS handshake
         while (pendingAudioFrames.length > 0 && dgWs && !closed) {
           const frame = pendingAudioFrames.shift();
-          try { dgWs.send(frame); } catch (_) {}
+          try {
+            dgWs.send(frame);
+            sessionMetrics.audioBytesSent += (frame?.byteLength || 0);
+          } catch (_) {}
         }
 
         safeSendClient({
@@ -1977,7 +2543,8 @@ export class CaptionDurableObject {
               isFinal,
               speechFinal,
               detectedSourceLang: detectedLang,
-              clientWs: server
+              clientWs: server,
+              sessionMetrics
             }).catch((err) => console.error("Realtime transcript error:", err?.message || err));
           } catch (_) {}
         });
@@ -1990,6 +2557,7 @@ export class CaptionDurableObject {
         });
 
         dgWs.addEventListener("error", (ev) => {
+          sessionMetrics.errorCount++;
           console.error("Nova-3 WebSocket error:", ev?.message || ev);
           if (!closed) {
             safeSendClient({ type: "stream_error", error: "Nova-3 stream interrupted", fallback: true });
@@ -1997,6 +2565,7 @@ export class CaptionDurableObject {
           }
         });
       } catch (err) {
+        sessionMetrics.errorCount++;
         console.error("Failed to open Nova-3 WebSocket:", err?.message || err);
         safeSendClient({
           type: "stream_error",
@@ -2058,7 +2627,10 @@ export class CaptionDurableObject {
       }
 
       if (dgWs) {
-        try { dgWs.send(ev.data); } catch (_) {}
+        try {
+          dgWs.send(ev.data);
+          sessionMetrics.audioBytesSent += (ev.data?.byteLength || 0);
+        } catch (_) {}
       } else if (pendingAudioFrames.length < 25) {
         pendingAudioFrames.push(ev.data);
       }
@@ -2130,7 +2702,7 @@ export class CaptionDurableObject {
     }
   }
 
-  async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs }) {
+  async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs, sessionMetrics = null }) {
     if (this.currentMode === "worship") return;
     const activePreset = this.getEffectivePreset();
     const srcLang = detectedSourceLang || "en";
@@ -2186,6 +2758,21 @@ export class CaptionDurableObject {
     const translations = await this.broadcastTranslatedCaption(captionText, this.lastTranscriptionTime, primaryLang, srcLang);
     const translateMs = Date.now() - tTrans0;
     this.lastTranslateMs = translateMs;
+
+    if (sessionMetrics) {
+      const translatedLangs = Object.keys(translations || {}).filter((l) => l !== srcLang);
+      sessionMetrics.captionsCount++;
+      sessionMetrics.translatedCount += translatedLangs.length;
+      if (translateMs > 0) {
+        sessionMetrics.translateMsSum += translateMs;
+        sessionMetrics.translateMsCount++;
+      }
+      sessionMetrics.languages.add(srcLang);
+      sessionMetrics.languages.add(primaryLang);
+      for (const l of translatedLangs) sessionMetrics.languages.add(l);
+      const viewerNow = this.getCurrentViewerStats();
+      sessionMetrics.peakViewers = Math.max(sessionMetrics.peakViewers, viewerNow.totalViewers);
+    }
 
     if (clientWs) {
       try {
@@ -2268,7 +2855,7 @@ export class CaptionDurableObject {
     return this.targetLanguage || "es";
   }
 
-  broadcastViewerStats() {
+  getCurrentViewerStats() {
     const sockets = this.state.getWebSockets ? this.state.getWebSockets() : [];
     const byLanguage = {};
     let totalViewers = 0;
@@ -2282,6 +2869,16 @@ export class CaptionDurableObject {
       const lang = this.getSocketLanguage(socket);
       byLanguage[lang] = (byLanguage[lang] || 0) + 1;
     }
+    return {
+      totalViewers,
+      totalOverlays,
+      byLanguage,
+      activeLanguages: Object.keys(byLanguage)
+    };
+  }
+
+  broadcastViewerStats() {
+    const { totalViewers, totalOverlays, byLanguage } = this.getCurrentViewerStats();
     this.broadcast({
       type: "viewer_stats",
       totalViewers,
@@ -2363,6 +2960,9 @@ export class CaptionDurableObject {
             this.lastInterimText = "";
             this.interimSeq++;
             this.closeAllAudioStreams("paused_worship");
+            if (this.whisperMeterBatch) {
+              this.state.waitUntil(this.flushWhisperUsageBatch("paused_worship"));
+            }
             this.broadcast({ type: "clear", reason: "worship_mode" });
           }
           this.persistRoomConfig();
@@ -2374,6 +2974,8 @@ export class CaptionDurableObject {
           this.sttPreferredMode = normalizeSttMode(cmd.mode);
           if (this.sttPreferredMode === "whisper-turbo") {
             this.closeAllAudioStreams("switched_to_whisper");
+          } else if (this.whisperMeterBatch) {
+            this.state.waitUntil(this.flushWhisperUsageBatch("switched_to_nova3"));
           }
           this.persistRoomConfig();
           this.broadcast({ type: "stt_mode_change", sttMode: this.sttPreferredMode });
@@ -2459,6 +3061,15 @@ export class CaptionDurableObject {
           if (!this.tablesEnsured) {
             await ensureTables(this.env.DB);
             this.tablesEnsured = true;
+          }
+          await this.loadD1LexiconContext();
+          if (!this.archiveOptIn && cmd.optIn !== true) {
+            ws.send(JSON.stringify({
+              type: "archive_error",
+              code: "ARCHIVE_OPT_IN_REQUIRED",
+              error: "Transcript archiving is OFF by default for pastoral privacy. Enable opt-in archiving first."
+            }));
+            return;
           }
           const sermonId = "sermon_" + Date.now();
           const now = new Date();
@@ -2971,6 +3582,8 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       (url.pathname === "/api/archive/start" && request.method === "POST") ||
       (url.pathname === "/api/archive/stop" && request.method === "POST") ||
       (url.pathname === "/api/context" && request.method === "POST") ||
+      (url.pathname === "/api/lexicon" && request.method === "POST") ||
+      (url.pathname === "/api/privacy" && request.method === "POST") ||
       (url.pathname.startsWith("/api/sermons/") && url.pathname.endsWith("/reprocess") && request.method === "POST") ||
       (isWsUpgrade && url.pathname === "/api/stream") ||
       (isWsUpgrade && (url.searchParams.get("role") || "").toLowerCase() === "booth");
@@ -3044,12 +3657,229 @@ Respond with ONLY the exact direct verbatim quote spoken by the speaker, enclose
       ctx.waitUntil(notifyLiveStreamStart(env, request.url, boothAccess, tenantId, outLang));
     }
 
+    // Operational Metering & Cost Ledger API (zero spoken text / zero PII; room=all requires booth auth)
+    if (url.pathname === "/api/usage" && request.method === "GET") {
+      try {
+        if (!env.DB) {
+          return sanitizeResponseHeaders(jsonResponse({ ok: false, error: "D1 database unavailable" }, 503));
+        }
+        const rawRoomParam = (url.searchParams.get("room") || tenantId || "calvary").trim().toLowerCase();
+        const isAllRooms = rawRoomParam === "all";
+        if (isAllRooms) {
+          const auth = await verifyBoothAccess(request, env);
+          if (!auth) {
+            return sanitizeResponseHeaders(jsonResponse({
+              ok: false,
+              code: "BOOTH_AUTH_REQUIRED",
+              error: "Sign in via Sound Booth to view cross-room metering totals."
+            }, 401), true);
+          }
+        }
+
+        const daysRaw = parseInt(url.searchParams.get("days") || "30", 10);
+        const days = Number.isNaN(daysRaw) ? 30 : Math.max(0, Math.min(365, daysRaw));
+        const limitRaw = parseInt(url.searchParams.get("limit") || "50", 10);
+        const limit = Number.isNaN(limitRaw) ? 50 : Math.max(1, Math.min(200, limitRaw));
+
+        const whereParts = ["reason IN ('stream_session', 'whisper_batch', 'transcribe')"];
+        const bindParams = [];
+        if (!isAllRooms) {
+          whereParts.push("tenant_id = ?");
+          bindParams.push(rawRoomParam);
+        }
+        if (days > 0) {
+          whereParts.push(`created_at >= datetime('now', '-' || ? || ' days')`);
+          bindParams.push(days);
+        }
+        const whereSql = whereParts.join(" AND ");
+
+        const summaryStmt = env.DB.prepare(`
+          SELECT
+            COUNT(*) AS sessions,
+            COALESCE(SUM(active_audio_seconds), 0) AS active_audio_seconds,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_neurons), 0) AS estimated_neurons,
+            COALESCE(SUM(captions_count), 0) AS captions_count,
+            COALESCE(MAX(peak_viewers), 0) AS peak_viewers,
+            COALESCE(SUM(error_count), 0) AS error_count,
+            CASE
+              WHEN SUM(CASE WHEN avg_translate_ms > 0 THEN MAX(1, captions_count) ELSE 0 END) > 0
+              THEN CAST(ROUND(
+                SUM(CASE WHEN avg_translate_ms > 0 THEN avg_translate_ms * MAX(1, captions_count) ELSE 0 END) * 1.0 /
+                SUM(CASE WHEN avg_translate_ms > 0 THEN MAX(1, captions_count) ELSE 0 END)
+              ) AS INTEGER)
+              ELSE 0
+            END AS avg_translate_ms
+          FROM usage_ledger
+          WHERE ${whereSql}
+        `).bind(...bindParams);
+
+        const byEngineStmt = env.DB.prepare(`
+          SELECT
+            engine,
+            COUNT(*) AS sessions,
+            COALESCE(SUM(active_audio_seconds), 0) AS active_audio_seconds,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(estimated_neurons), 0) AS estimated_neurons,
+            COALESCE(SUM(captions_count), 0) AS captions_count,
+            COALESCE(MAX(peak_viewers), 0) AS peak_viewers,
+            COALESCE(SUM(error_count), 0) AS error_count,
+            CASE
+              WHEN SUM(CASE WHEN avg_translate_ms > 0 THEN MAX(1, captions_count) ELSE 0 END) > 0
+              THEN CAST(ROUND(
+                SUM(CASE WHEN avg_translate_ms > 0 THEN avg_translate_ms * MAX(1, captions_count) ELSE 0 END) * 1.0 /
+                SUM(CASE WHEN avg_translate_ms > 0 THEN MAX(1, captions_count) ELSE 0 END)
+              ) AS INTEGER)
+              ELSE 0
+            END AS avg_translate_ms
+          FROM usage_ledger
+          WHERE ${whereSql}
+          GROUP BY engine
+          ORDER BY active_audio_seconds DESC
+        `).bind(...bindParams);
+
+        const byRoomStmt = env.DB.prepare(`
+          SELECT
+            tenant_id,
+            COUNT(*) AS sessions,
+            COALESCE(SUM(active_audio_seconds), 0) AS active_audio_seconds,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(captions_count), 0) AS captions_count,
+            COALESCE(MAX(peak_viewers), 0) AS peak_viewers,
+            MAX(created_at) AS last_active_at
+          FROM usage_ledger
+          WHERE ${whereSql}
+          GROUP BY tenant_id
+          ORDER BY active_audio_seconds DESC
+        `).bind(...bindParams);
+
+        const recentStmt = env.DB.prepare(`
+          SELECT
+            id, tenant_id, engine, active_audio_seconds, estimated_cost_usd,
+            estimated_neurons, captions_count, peak_viewers, languages_json,
+            avg_translate_ms, error_count, close_reason, started_at, ended_at, created_at
+          FROM usage_ledger
+          WHERE ${whereSql}
+          ORDER BY created_at DESC
+          LIMIT ?
+        `).bind(...bindParams, limit);
+
+        const todaySpendStmt = env.DB.prepare(`
+          SELECT COALESCE(SUM(estimated_cost_usd), 0) AS today_usd, COALESCE(SUM(active_audio_seconds), 0) AS today_sec
+          FROM usage_ledger
+          WHERE date(created_at) = date('now')${isAllRooms ? "" : " AND tenant_id = ?"}
+        `).bind(...(isAllRooms ? [] : [rawRoomParam]));
+
+        const staleSermonsStmt = env.DB.prepare(
+          "SELECT COUNT(*) AS stale_recording_count FROM sermons WHERE status = 'recording'"
+        );
+
+        const roomLexStmt = env.DB.prepare(
+          "SELECT tenant_id, preset, terms, include_base_pack, archive_opt_in, updated_at FROM room_lexicons WHERE tenant_id = ? LIMIT 1"
+        ).bind(isAllRooms ? "calvary" : rawRoomParam);
+
+        const [summaryRes, engineRes, roomRes, recentRes, todayRes, staleRes, lexRes] = await env.DB.batch([
+          summaryStmt,
+          byEngineStmt,
+          byRoomStmt,
+          recentStmt,
+          todaySpendStmt,
+          staleSermonsStmt,
+          roomLexStmt
+        ]);
+
+        const s = summaryRes?.results?.[0] || {};
+        const todayRow = todayRes?.results?.[0] || {};
+        const lexRow = lexRes?.results?.[0] || null;
+        const staleCount = Number(staleRes?.results?.[0]?.stale_recording_count || 0);
+
+        const recentSessions = (recentRes?.results || []).map((r) => {
+          let languages = [];
+          try { languages = JSON.parse(r.languages_json || "[]"); } catch (_) {}
+          return {
+            id: r.id,
+            tenantId: r.tenant_id,
+            engine: r.engine,
+            activeAudioSeconds: +(Number(r.active_audio_seconds || 0).toFixed(2)),
+            estimatedCostUsd: +(Number(r.estimated_cost_usd || 0).toFixed(6)),
+            estimatedNeurons: +(Number(r.estimated_neurons || 0).toFixed(1)),
+            captionsCount: Number(r.captions_count || 0),
+            peakViewers: Number(r.peak_viewers || 0),
+            languages,
+            avgTranslateMs: Number(r.avg_translate_ms || 0),
+            errorCount: Number(r.error_count || 0),
+            closeReason: r.close_reason || "",
+            startedAt: r.started_at,
+            endedAt: r.ended_at,
+            createdAt: r.created_at
+          };
+        });
+
+        return sanitizeResponseHeaders(jsonResponse({
+          ok: true,
+          scope: isAllRooms ? "all" : rawRoomParam,
+          days,
+          summary: {
+            sessions: Number(s.sessions || 0),
+            activeAudioSeconds: +(Number(s.active_audio_seconds || 0).toFixed(2)),
+            activeAudioMinutes: +((Number(s.active_audio_seconds || 0) / 60).toFixed(2)),
+            estimatedCostUsd: +(Number(s.estimated_cost_usd || 0).toFixed(6)),
+            estimatedNeurons: +(Number(s.estimated_neurons || 0).toFixed(1)),
+            captionsCount: Number(s.captions_count || 0),
+            peakViewers: Number(s.peak_viewers || 0),
+            avgTranslateMs: Number(s.avg_translate_ms || 0),
+            errorCount: Number(s.error_count || 0),
+            todayCostUsd: +(Number(todayRow.today_usd || 0).toFixed(6)),
+            todayAudioMinutes: +((Number(todayRow.today_sec || 0) / 60).toFixed(2))
+          },
+          byEngine: (engineRes?.results || []).map((e) => ({
+            engine: e.engine,
+            sessions: Number(e.sessions || 0),
+            activeAudioSeconds: +(Number(e.active_audio_seconds || 0).toFixed(2)),
+            activeAudioMinutes: +((Number(e.active_audio_seconds || 0) / 60).toFixed(2)),
+            estimatedCostUsd: +(Number(e.estimated_cost_usd || 0).toFixed(6)),
+            estimatedNeurons: +(Number(e.estimated_neurons || 0).toFixed(1)),
+            captionsCount: Number(e.captions_count || 0),
+            peakViewers: Number(e.peak_viewers || 0),
+            avgTranslateMs: Number(e.avg_translate_ms || 0),
+            errorCount: Number(e.error_count || 0)
+          })),
+          byRoom: (roomRes?.results || []).map((r) => ({
+            tenantId: r.tenant_id,
+            sessions: Number(r.sessions || 0),
+            activeAudioMinutes: +((Number(r.active_audio_seconds || 0) / 60).toFixed(2)),
+            estimatedCostUsd: +(Number(r.estimated_cost_usd || 0).toFixed(6)),
+            captionsCount: Number(r.captions_count || 0),
+            peakViewers: Number(r.peak_viewers || 0),
+            lastActiveAt: r.last_active_at
+          })),
+          recentSessions,
+          privacy: {
+            telemetryMode: "anonymous_usage_only",
+            transcriptsStoredInUsageLedger: false,
+            archiveOptIn: lexRow ? lexRow.archive_opt_in === 1 : false,
+            includeBasePack: lexRow ? lexRow.include_base_pack !== 0 : true,
+            roomTermCount: lexRow ? parseLexiconTerms(lexRow.terms || "").length : 0,
+            staleRecordingSermons: staleCount
+          }
+        }));
+      } catch (err) {
+        return sanitizeResponseHeaders(jsonResponse({ ok: false, error: err.message }, 500));
+      }
+    }
+
     if (request.headers.get("Upgrade") === "websocket" || url.pathname.startsWith("/api/")) {
       // Isolate into independent Durable Object rooms (e.g. tenant_demo vs tenant_calvary)
       const doRoomName = `tenant_${tenantId}`;
       const id = env.CAPTION_DO.idFromName(doRoomName);
       const stub = env.CAPTION_DO.get(id);
-      const res = await stub.fetch(request);
+      let forwardReq = request;
+      if (!isWsUpgrade && boothAccess && boothAccess.label) {
+        const nextHeaders = new Headers(request.headers);
+        nextHeaders.set("X-Booth-Operator", boothAccess.label);
+        forwardReq = new Request(request, { headers: nextHeaders });
+      }
+      const res = await stub.fetch(forwardReq);
       return sanitizeResponseHeaders(res);
     }
 

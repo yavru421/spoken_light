@@ -134,13 +134,45 @@ CREATE TABLE IF NOT EXISTS rooms (
 
 CREATE TABLE IF NOT EXISTS usage_ledger (
   id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL DEFAULT 'calvary',
+  account_id TEXT,
   room_slug TEXT,
-  delta_seconds INTEGER NOT NULL,
-  reason TEXT NOT NULL,
+  engine TEXT NOT NULL DEFAULT 'nova-3',
+  active_audio_seconds REAL NOT NULL DEFAULT 0,
+  delta_seconds INTEGER NOT NULL DEFAULT 0,
+  estimated_cost_usd REAL NOT NULL DEFAULT 0,
+  estimated_neurons REAL NOT NULL DEFAULT 0,
+  captions_count INTEGER NOT NULL DEFAULT 0,
+  peak_viewers INTEGER NOT NULL DEFAULT 0,
+  languages_json TEXT NOT NULL DEFAULT '[]',
+  avg_translate_ms INTEGER NOT NULL DEFAULT 0,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  close_reason TEXT,
+  reason TEXT NOT NULL DEFAULT 'stream_session',
   external_ref TEXT UNIQUE,
+  started_at INTEGER,
+  ended_at INTEGER,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS room_lexicons (
+  tenant_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL DEFAULT '',
+  preset TEXT NOT NULL DEFAULT 'general',
+  terms TEXT NOT NULL DEFAULT '',
+  include_base_pack INTEGER NOT NULL DEFAULT 1,
+  archive_opt_in INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS lexicon_packs (
+  pack_key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS invite_codes (
@@ -180,5 +212,7 @@ CREATE TABLE IF NOT EXISTS password_resets (
 CREATE INDEX IF NOT EXISTS idx_sessions_account_id ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_rooms_account_id ON rooms(account_id);
+CREATE INDEX IF NOT EXISTS idx_usage_ledger_tenant_created ON usage_ledger(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_usage_ledger_engine_created ON usage_ledger(engine, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_usage_ledger_account_created ON usage_ledger(account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_password_resets_account_id ON password_resets(account_id);

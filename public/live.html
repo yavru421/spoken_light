@@ -124,6 +124,10 @@
       border-color: var(--accent);
       color: #6ee7b7;
     }
+    .mini-btn.awake-pending {
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
     .feed {
       flex: 1;
       overflow-y: auto;
@@ -202,6 +206,7 @@
           <button id="btnSmaller" class="mini-btn" type="button">A−</button>
           <button id="btnLarger" class="mini-btn" type="button">A+</button>
           <button id="btnShowEn" class="mini-btn" type="button">EN Sub</button>
+          <button id="btnKeepAwake" class="mini-btn awake-pending" type="button" title="Keep screen awake during service">☀️ Awake</button>
         </div>
       </div>
       <div class="lang-bar">
@@ -406,21 +411,200 @@
       };
     }
 
-    async function requestWakeLock() {
-      try {
-        if ('wakeLock' in navigator) {
-          await navigator.wakeLock.request('screen');
-        }
-      } catch (_) {}
+    // Robust Keep-Screen-Awake Manager:
+    // 1. Native Screen Wake Lock API (with sentinel tracking, release listener, visibilitychange/focus/gesture re-acquire)
+    // 2. Zero-dependency silent H.264 playsinline video fallback for iOS Safari / QR in-app WebViews
+    const btnKeepAwake = document.getElementById('btnKeepAwake');
+    const BLANK_MP4_B64 =
+      'AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMObW9vdgAAAGxtdmhk' +
+      'AAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAA' +
+      'AAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' +
+      'AAAAAgAAAjl0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAA' +
+      'AAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA' +
+      'ABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAGx' +
+      'bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAA' +
+      'AAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABXG1pbmYAAAAUdm1o' +
+      'ZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAA' +
+      'AQAAARxzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAA' +
+      'AAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFExhdmM2My4xLjEwMSBsaWJ4MjY0' +
+      'AAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMA' +
+      'CDxImSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABQwAAAA' +
+      'AAAAABhzdHRzAAAAAAAAAAEAAAABAABAAAAAABxzdHNjAAAAAAAAAAEAAAABAAAA' +
+      'AQAAAAEAAAAUc3RzegAAAAAAAAKGAAAAAQAAABRzdGNvAAAAAAAAAAEAAAM+AAAA' +
+      'YXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAA' +
+      'AAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2My4xLjEwMQAA' +
+      'AAhmcmVlAAACjm1kYXQAAAJwBgX//2zcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNv' +
+      'cmUgMTY1IHIzMjIzIDA0ODBjYjAgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0g' +
+      'Q29weWxlZnQgMjAwMy0yMDI1IC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2' +
+      'NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MCByZWY9MyBkZWJsb2NrPTE6MDowIGFu' +
+      'YWx5c2U9MHgxOjB4MTExIG1lPWhleCBzdWJtZT03IHBzeT0xIHBzeV9yZD0xLjAw' +
+      'OjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MTYgY2hyb21hX21lPTEgdHJlbGxp' +
+      'cz0xIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBj' +
+      'aHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0x' +
+      'IHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBi' +
+      'bHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2Vp' +
+      'Z2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJh' +
+      'X3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0y' +
+      'My4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRp' +
+      'bz0xLjQwIGFxPTE6MS4wMACAAAAADmWIhAV///8PRQABQt+A';
+
+    let wantWakeLock = localStorage.getItem('spoken_light_keep_awake') !== '0';
+    let wakeLockSentinel = null;
+    let fallbackVideoEl = null;
+    let fallbackVideoActive = false;
+
+    function isKeepAwakeEngaged() {
+      return Boolean((wakeLockSentinel && !wakeLockSentinel.released) || fallbackVideoActive);
     }
+
+    function renderAwakeUI() {
+      if (!btnKeepAwake) return;
+      btnKeepAwake.classList.remove('active', 'awake-pending');
+      if (!wantWakeLock) {
+        btnKeepAwake.textContent = '🌙 Awake Off';
+        btnKeepAwake.title = 'Screen auto-lock allowed (tap to keep screen awake)';
+        return;
+      }
+      if (isKeepAwakeEngaged()) {
+        btnKeepAwake.classList.add('active');
+        btnKeepAwake.textContent = '☀️ Awake';
+        btnKeepAwake.title = wakeLockSentinel ? 'Screen Wake Lock active (tap to disable)' : 'Screen keep-awake active (video fallback)';
+      } else {
+        btnKeepAwake.classList.add('awake-pending');
+        btnKeepAwake.textContent = '☀️ Tap Awake';
+        btnKeepAwake.title = 'Tap once so your phone keeps the screen awake during the service';
+      }
+    }
+
+    function ensureFallbackVideo() {
+      if (fallbackVideoEl) return fallbackVideoEl;
+      const vid = document.createElement('video');
+      vid.setAttribute('playsinline', '');
+      vid.setAttribute('webkit-playsinline', '');
+      vid.setAttribute('muted', '');
+      vid.setAttribute('loop', '');
+      vid.muted = true;
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      vid.src = `data:video/mp4;base64,${BLANK_MP4_B64}`;
+      // Must stay rendered (not display:none) so iOS Safari does not suspend playback
+      vid.style.cssText = 'position:fixed;bottom:0;right:0;width:1px;height:1px;opacity:0.001;pointer-events:none;z-index:-1;';
+      vid.addEventListener('pause', () => {
+        fallbackVideoActive = false;
+        renderAwakeUI();
+      });
+      vid.addEventListener('playing', () => {
+        fallbackVideoActive = true;
+        renderAwakeUI();
+      });
+      document.body.appendChild(vid);
+      fallbackVideoEl = vid;
+      return vid;
+    }
+
+    function stopFallbackVideo() {
+      if (fallbackVideoEl) {
+        try { fallbackVideoEl.pause(); } catch (_) {}
+      }
+      fallbackVideoActive = false;
+    }
+
+    async function releaseWakeLock() {
+      stopFallbackVideo();
+      if (wakeLockSentinel) {
+        const s = wakeLockSentinel;
+        wakeLockSentinel = null;
+        try { await s.release(); } catch (_) {}
+      }
+      renderAwakeUI();
+    }
+
+    async function acquireWakeLock(fromGesture = false) {
+      if (!wantWakeLock || document.visibilityState !== 'visible') {
+        renderAwakeUI();
+        return false;
+      }
+      if (wakeLockSentinel && !wakeLockSentinel.released) {
+        renderAwakeUI();
+        return true;
+      }
+      // Primary: W3C Screen Wake Lock API
+      if ('wakeLock' in navigator && typeof navigator.wakeLock.request === 'function') {
+        try {
+          const sentinel = await navigator.wakeLock.request('screen');
+          wakeLockSentinel = sentinel;
+          stopFallbackVideo();
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+            renderAwakeUI();
+            if (wantWakeLock && document.visibilityState === 'visible') {
+              setTimeout(() => { acquireWakeLock(false); }, 300);
+            }
+          });
+          renderAwakeUI();
+          return true;
+        } catch (_) {
+          wakeLockSentinel = null;
+        }
+      }
+      // Fallback: silent playsinline muted loop video (activated cleanly on user gesture)
+      if (fromGesture || fallbackVideoActive) {
+        try {
+          const vid = ensureFallbackVideo();
+          await vid.play();
+          fallbackVideoActive = !vid.paused;
+          renderAwakeUI();
+          return fallbackVideoActive;
+        } catch (_) {
+          fallbackVideoActive = false;
+        }
+      }
+      renderAwakeUI();
+      return false;
+    }
+
+    if (btnKeepAwake) {
+      btnKeepAwake.addEventListener('click', async () => {
+        if (!wantWakeLock) {
+          wantWakeLock = true;
+          localStorage.setItem('spoken_light_keep_awake', '1');
+          await acquireWakeLock(true);
+        } else if (!isKeepAwakeEngaged()) {
+          await acquireWakeLock(true);
+        } else {
+          wantWakeLock = false;
+          localStorage.setItem('spoken_light_keep_awake', '0');
+          await releaseWakeLock();
+        }
+      });
+    }
+
+    function handleFirstGestureWake() {
+      if (wantWakeLock && !isKeepAwakeEngaged()) {
+        acquireWakeLock(true);
+      }
+    }
+    window.addEventListener('pointerdown', handleFirstGestureWake, { passive: true });
+    window.addEventListener('touchstart', handleFirstGestureWake, { passive: true });
+    window.addEventListener('click', handleFirstGestureWake, { passive: true });
+
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') requestWakeLock();
+      if (document.visibilityState === 'visible' && wantWakeLock) {
+        acquireWakeLock(false);
+      }
+    });
+    window.addEventListener('focus', () => {
+      if (wantWakeLock && !isKeepAwakeEngaged()) {
+        acquireWakeLock(false);
+      }
     });
 
     applyFontScale();
     applyLangUI();
     applyShowEnUI();
-    requestWakeLock();
+    renderAwakeUI();
+    acquireWakeLock(false);
     connectWS();
   </script>
 </body>
