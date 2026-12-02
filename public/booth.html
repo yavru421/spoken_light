@@ -1416,15 +1416,17 @@
           let streamPcmBuf = [];
           let streamPreRoll = [];
 
-          // Fast HTTP fallback parameters (only used if Nova-3 WS fails)
+          // Whisper Turbo Eco / HTTP chunking parameters: word-boundary soft-split for high accuracy + fast cadence
           const RMS_THRESHOLD = 0.008;
           const PEAK_THRESHOLD = 0.035;
-          const PAUSE_DEBOUNCE_MS = 350;
-          const MAX_BATCH_DURATION_SEC = 1.6;
-          const MIN_SPEECH_DURATION_SEC = 0.5;
-          const PRE_ROLL_SAMPLES = Math.floor(TARGET_SAMPLE_RATE * 0.15);
-          const MAX_UPLOAD_QUEUE = 3;
-          const UPLOAD_TIMEOUT_MS = 7500;
+          const WORD_DIP_RMS = 0.015;
+          const PAUSE_DEBOUNCE_MS = 480;
+          const SOFT_SPLIT_DURATION_SEC = 2.0;
+          const MAX_BATCH_DURATION_SEC = 3.2;
+          const MIN_SPEECH_DURATION_SEC = 0.55;
+          const PRE_ROLL_SAMPLES = Math.floor(TARGET_SAMPLE_RATE * 0.25);
+          const MAX_UPLOAD_QUEUE = 4;
+          const UPLOAD_TIMEOUT_MS = 8500;
 
           let speechBuffer = [];
           let preRollBuffer = [];
@@ -1461,7 +1463,8 @@
           }
 
           async function processUploadQueue() {
-            while (activeUploads < 2 && uploadQueue.length > 0) {
+            // Strict in-order sequential upload preserves exact sentence ordering and fresh Whisper continuity prompt
+            while (activeUploads < 1 && uploadQueue.length > 0) {
               if (!isStreaming || currentMode === 'worship') {
                 uploadQueue = [];
                 break;
@@ -1472,7 +1475,7 @@
                 const controller = new AbortController();
                 const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
                 try {
-                  const recentHistory = (englishHistory.slice(-3).join(' ') || '').slice(-250);
+                  const recentHistory = (englishHistory.slice(-2).join(' ') || '').slice(-180);
                   const b64Context = btoa(unescape(encodeURIComponent(recentHistory)));
                   const b64Custom = customContextText ? btoa(unescape(encodeURIComponent(customContextText))) : '';
 
@@ -1496,6 +1499,18 @@
                   }
                   if (res.ok) {
                     const data = await res.json();
+                    if (typeof data.lexiconTermsUsed === 'number' && data.lexiconTermsUsed > 0) {
+                      activeKeytermCount = data.lexiconTermsUsed;
+                      if (sttPreferredMode === 'whisper-turbo') {
+                        activeEngineBadge.innerText = `ENGINE: WHISPER TURBO • ${data.lexiconTermsUsed} TERMS`;
+                      }
+                    }
+                    if (typeof data.whisperMs === 'number' && useHttpFallback && currentMode !== 'worship') {
+                      const mtTag = typeof data.translateMs === 'number' ? ` + ${data.translateMs}ms MT` : '';
+                      const lexTag = typeof data.lexiconTermsUsed === 'number' ? ` • ${data.lexiconTermsUsed} lexicon` : '';
+                      micStatus.innerText = `Mic: Live 16kHz • Whisper Turbo (${data.whisperMs}ms${mtTag}${lexTag})`;
+                      micStatus.style.color = '#22c55e';
+                    }
                     if (data.ok && data.text) {
                       pushAdminCaption(data.text, data.sourceText || null);
                     }
@@ -1610,7 +1625,9 @@
                 preRollBuffer = [];
               }
               for (let i = 0; i < pcm16k.length; i++) speechBuffer.push(pcm16k[i]);
-              if (speechBuffer.length / TARGET_SAMPLE_RATE >= MAX_BATCH_DURATION_SEC) {
+              const bufferedSec = speechBuffer.length / TARGET_SAMPLE_RATE;
+              // Soft-split on inter-word energy dip between 2.0s and 3.2s to avoid chopping mid-syllable
+              if (bufferedSec >= MAX_BATCH_DURATION_SEC || (bufferedSec >= SOFT_SPLIT_DURATION_SEC && rms < WORD_DIP_RMS)) {
                 flushSpeechChunk();
               }
             } else {

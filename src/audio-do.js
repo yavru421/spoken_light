@@ -883,6 +883,55 @@ export class CaptionDurableObject {
     return bounded;
   }
 
+  buildWhisperInitialPrompt(lexiconTerms = [], activePreset = "church", slidingContext = "") {
+    // Whisper only attends to the last ~224 BPE tokens (~600-650 chars) of initial_prompt
+    // and performs best with natural prose + exact proper nouns + trailing previous sentence.
+    const rareOrProper = [];
+    const secondary = [];
+    for (const term of lexiconTerms) {
+      if (!term) continue;
+      const isProperOrRare = /^[A-Z]/.test(term) || term.length >= 11 || /\d/.test(term) || /[A-Z]{2,}/.test(term);
+      if (isProperOrRare) {
+        rareOrProper.push(term);
+      } else {
+        secondary.push(term);
+      }
+    }
+
+    const prioritized = [...rareOrProper, ...secondary];
+    const selected = [];
+    let termChars = 0;
+    for (const term of prioritized) {
+      if (termChars + term.length + 2 > 380) break;
+      selected.push(term);
+      termChars += term.length + 2;
+    }
+
+    const scriptureHint = (activePreset === "church" || isChurchTenant(this.tenantId))
+      ? this.getRecentScriptureHint()
+      : "";
+    const parts = [];
+    if (selected.length > 0) {
+      const lead = activePreset === "church"
+        ? "Calvary Baptist Church sermon vocabulary:"
+        : "Live broadcast vocabulary:";
+      parts.push(`${lead} ${selected.join(", ")}.`);
+    } else {
+      parts.push((CONTEXT_PRESETS[activePreset] || CONTEXT_PRESETS.general).prompt);
+    }
+    if (scriptureHint) {
+      parts.push(`Scriptures: ${scriptureHint}.`);
+    }
+    const cleanSliding = (slidingContext || "").replace(/\s+/g, " ").trim().slice(-180);
+    if (cleanSliding) {
+      parts.push(cleanSliding);
+    }
+    return {
+      prompt: parts.join(" ").trim().slice(0, 620),
+      termsIncluded: selected.length
+    };
+  }
+
   getRecentScriptureHint() {
     const now = Date.now();
     this.recentScriptures = (this.recentScriptures || []).filter(s => (now - s.timestamp) < 180000);
@@ -1472,17 +1521,13 @@ export class CaptionDurableObject {
 
         await this.loadD1LexiconContext();
         const lexiconTerms = this.buildKeytermList(customKeywords, activePreset);
+        const promptPack = this.buildWhisperInitialPrompt(lexiconTerms, activePreset, slidingContext);
+        const fullInitialPrompt = promptPack.prompt;
         this.activeKeyterms = lexiconTerms;
-        this.activeKeytermMode = lexiconTerms.length > 0 ? "whisper_initial_prompt" : "none";
-
-        // 3. Build optimized Whisper initial prompt prioritizing live D1 lexicon + custom terms + recent scriptures + continuity
-        const presetBase = (CONTEXT_PRESETS[activePreset] || CONTEXT_PRESETS.general).prompt;
-        const scriptureHint = (activePreset === "church" || isChurchTenant(this.tenantId)) ? this.getRecentScriptureHint() : "";
-        const promptScripture = scriptureHint ? ` Scripture: ${scriptureHint}.` : "";
-        const promptLexicon = lexiconTerms.length > 0 ? ` Lexicon: ${lexiconTerms.join(", ")}.` : "";
-        const trimmedSliding = slidingContext ? slidingContext.slice(-180) : "";
-        const historicalMemory = trimmedSliding ? ` Previous: ${trimmedSliding}` : "";
-        const fullInitialPrompt = `${promptLexicon}${promptScripture} ${presetBase}${historicalMemory}`.trim().slice(0, 800);
+        this.activeKeytermMode = promptPack.termsIncluded > 0 ? "whisper_initial_prompt" : "none";
+        if (this.activeStreamSessions.size === 0) {
+          this.activeSttEngine = `whisper-turbo (${promptPack.termsIncluded} terms)`;
+        }
 
         // 4. Run Whisper Large v3 Turbo using required Base64 string schema + VAD filter
         const reqSourceParam = url.searchParams.get("sourceLang") || request.headers.get("X-Source-Language");
@@ -1576,6 +1621,7 @@ export class CaptionDurableObject {
               const tTrans0 = Date.now();
               const translations = await this.broadcastTranslatedCaption(captionText, this.lastTranscriptionTime, primaryLang, detectedSourceLang);
               const translateMs = Date.now() - tTrans0;
+              this.lastTranslateMs = translateMs;
               const primaryText = translations[primaryLang] || captionText;
 
               // 6. Record to D1 if sermon archive recording is active
@@ -1635,7 +1681,7 @@ export class CaptionDurableObject {
                 sourceLanguage: detectedSourceLang,
                 language: primaryLang,
                 contextPreset: activePreset,
-                lexiconTermsUsed: lexiconTerms.length,
+                lexiconTermsUsed: promptPack.termsIncluded,
                 whisperModel,
                 whisperMs,
                 translateMs
