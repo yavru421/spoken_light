@@ -1193,9 +1193,10 @@
           } else if (data.type === 'stream_error' && data.fallback) {
             console.warn('[Audio] Nova-3 stream unavailable, switching to fast HTTP fallback:', data.error);
             useHttpFallback = true;
-            micStatus.innerText = 'Mic: Live 16kHz • Whisper Fallback';
+            const shortErr = (data.error || '').slice(0, 90);
+            micStatus.innerText = `Mic: Live 16kHz • Whisper Fallback (${shortErr || 'WS err'})`;
             micStatus.style.color = '#f59e0b';
-            showToast('⚡ Switched to Whisper fast-chunk fallback', '#d97706');
+            showToast(`⚡ Whisper fallback: ${shortErr || 'Nova-3 WS unavailable'}`, '#d97706');
           }
         } catch (_) {}
       };
@@ -1234,6 +1235,9 @@
           populateAudioDevices();
 
           audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: TARGET_SAMPLE_RATE });
+          if (audioContext.state === 'suspended') {
+            await audioContext.resume();
+          }
           const actualSampleRate = audioContext.sampleRate || TARGET_SAMPLE_RATE;
           const source = audioContext.createMediaStreamSource(audioStream);
           analyser = audioContext.createAnalyser();

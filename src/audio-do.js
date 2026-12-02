@@ -605,6 +605,7 @@ export class CaptionDurableObject {
     this.lastInterimText = "";
     this.lastInterimTranslatedAt = 0;
     this.lastTranslateMs = 0;
+    this.lastStreamError = null;
     this.totalStreamChunks = 0;
 
     this.state.blockConcurrencyWhile(async () => {
@@ -799,6 +800,7 @@ export class CaptionDurableObject {
         sttEngine: this.activeSttEngine,
         activeAudioStreams: this.activeStreamSessions.size,
         lastTranslateMs: this.lastTranslateMs,
+        lastStreamError: this.lastStreamError,
         sourceLanguage: this.sourceLanguage,
         targetLanguage: this.targetLanguage,
         activeSockets: sockets,
@@ -1430,33 +1432,65 @@ export class CaptionDurableObject {
 
   async openNova3WebSocket(sourceLang) {
     const langCode = sourceLang && sourceLang !== "auto" ? normalizeLanguage(sourceLang) : "multi";
-    const fullOpts = {
-      encoding: "linear16",
-      sample_rate: 16000,
-      channels: 1,
-      interim_results: true,
-      smart_format: true,
-      punctuate: true,
-      endpointing: 300,
-      language: langCode
-    };
-    try {
-      const res = await this.env.AI.run("@cf/deepgram/nova-3", fullOpts, { websocket: true });
-      if (res && res.webSocket) return res.webSocket;
-    } catch (err) {
-      console.warn("Nova-3 full options rejected, retrying minimal params:", err?.message || err);
+    const attempts = [
+      {
+        name: "nova3_str_full",
+        input: {
+          encoding: "linear16",
+          sample_rate: "16000",
+          interim_results: "true",
+          smart_format: "true",
+          punctuate: "true",
+          endpointing: "300",
+          language: langCode
+        }
+      },
+      {
+        name: "nova3_str_min",
+        input: {
+          encoding: "linear16",
+          sample_rate: "16000",
+          interim_results: "true"
+        }
+      },
+      {
+        name: "nova3_str_bare",
+        input: {
+          encoding: "linear16",
+          sample_rate: "16000"
+        }
+      },
+      {
+        name: "nova3_num_bare",
+        input: {
+          encoding: "linear16",
+          sample_rate: 16000
+        }
+      }
+    ];
+
+    const errors = [];
+    for (const attempt of attempts) {
+      try {
+        const res = await this.env.AI.run("@cf/deepgram/nova-3", attempt.input, { websocket: true });
+        const ws = res?.webSocket || (typeof res?.accept === "function" ? res : null);
+        if (ws) {
+          this.lastStreamError = null;
+          return { ws, profile: attempt.name };
+        }
+        let bodySnippet = "";
+        try {
+          if (res && typeof res.text === "function") bodySnippet = (await res.text()).slice(0, 200);
+        } catch (_) {}
+        errors.push(`${attempt.name}: status=${res?.status || typeof res} ${bodySnippet}`.trim());
+      } catch (err) {
+        errors.push(`${attempt.name}: ${err?.message || String(err)}`);
+      }
     }
-    // Minimal fallback parameter set guaranteed by Workers AI Nova-3 schema
-    const minOpts = {
-      encoding: "linear16",
-      sample_rate: 16000,
-      interim_results: true
-    };
-    const res2 = await this.env.AI.run("@cf/deepgram/nova-3", minOpts, { websocket: true });
-    if (!res2 || !res2.webSocket) {
-      throw new Error("Workers AI Nova-3 did not return a WebSocket");
-    }
-    return res2.webSocket;
+
+    const combined = errors.join(" | ");
+    this.lastStreamError = combined;
+    throw new Error(combined || "Workers AI Nova-3 WebSocket handshake failed");
   }
 
   async handleRealtimeAudioStream(request, url) {
@@ -1509,9 +1543,10 @@ export class CaptionDurableObject {
     const connectUpstream = async () => {
       try {
         if (!this.env.AI) throw new Error("Workers AI binding unavailable");
-        dgWs = await this.openNova3WebSocket(this.sourceLanguage);
+        const opened = await this.openNova3WebSocket(this.sourceLanguage);
+        dgWs = opened.ws;
         dgWs.accept();
-        this.activeSttEngine = "nova-3-stream";
+        this.activeSttEngine = `nova-3 (${opened.profile})`;
 
         // Flush any early PCM frames buffered during WS handshake
         while (pendingAudioFrames.length > 0 && dgWs && !closed) {
