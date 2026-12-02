@@ -112,6 +112,10 @@ const BIBLICAL_REPLACEMENTS = [
   [/\bchrist\b/gi, "Christ"],
   [/\bholy spirit\b/gi, "Holy Spirit"],
   [/\bholy ghost\b/gi, "Holy Ghost"],
+  [/\bfruit of the spirit\b/gi, "fruit of the Spirit"],
+  [/\bthe spirit\b/gi, "the Spirit"],
+  [/\bgod's\b/gi, "God's"],
+  [/\bgod\b/gi, "God"],
   [/\bthe lord\b/gi, "the Lord"],
   [/\bour lord\b/gi, "our Lord"],
   [/\blord god\b/gi, "Lord God"],
@@ -210,8 +214,28 @@ const BIBLICAL_REPLACEMENTS = [
   [/\bthe altars\b/gi, "the altars"],
   [/\baltar call\b/gi, "altar call"],
 
-  // Pastor Tim to Pastor J correction
-  [/\bpastor tim\b/gi, "Pastor J"],
+  // Pastor Jay & Local Proper Nouns / Biblical Lexicon Normalization
+  [/\bpastor\s+(?:tim|jay|j)\b/gi, "Pastor Jay"],
+  [/\bcalvary\s+baptist(?:\s+church)?\b/gi, (m) => /church/i.test(m) ? "Calvary Baptist Church" : "Calvary Baptist"],
+  [/\bprosopo\s*lempsia\b/gi, "prosopolempsia"],
+  [/\bnebuchadnezzar\b/gi, "Nebuchadnezzar"],
+  [/\bhabakkuk\b/gi, "Habakkuk"],
+  [/\bmephibosheth\b/gi, "Mephibosheth"],
+  [/\bmelchizedek\b/gi, "Melchizedek"],
+  [/\bzerubbabel\b/gi, "Zerubbabel"],
+  [/\bbarnabas\b/gi, "Barnabas"],
+  [/\bepaphroditus\b/gi, "Epaphroditus"],
+  [/\bonesimus\b/gi, "Onesimus"],
+  [/\bcapernaum\b/gi, "Capernaum"],
+  [/\bweyauwega\b/gi, "Weyauwega"],
+  [/\boconomowoc\b/gi, "Oconomowoc"],
+  [/\bwaukesha\b/gi, "Waukesha"],
+  [/\bmanitowoc\b/gi, "Manitowoc"],
+  [/\bfond\s+du\s+lac\b/gi, "Fond du Lac"],
+  [/\bsheboygan\b/gi, "Sheboygan"],
+  [/\bchequamegon\b/gi, "Chequamegon"],
+  [/\bmenards\b/gi, "Menards"],
+  [/\bdondlinger\b/gi, "Dondlinger"],
 
   // Acoustic & Homophone Corrections from Live Preaching
   [/\bsmall time\b/gi, "small tongue"],
@@ -256,30 +280,126 @@ const BIBLICAL_REPLACEMENTS = [
   [/\bdemand perfect[\s\.\,]+(?:I appreciate\s+)?he demands\b/gi, "demand perfection; He demands"]
 ];
 
+const BIBLE_BOOKS_REGEX_STR = "Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\\s+Samuel|2\\s+Samuel|1\\s+Kings|2\\s+Kings|1\\s+Chronicles|2\\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\\s+of\\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\\s+Corinthians|2\\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\\s+Thessalonians|2\\s+Thessalonians|1\\s+Timothy|2\\s+Timothy|Titus|Philemon|Hebrews|James|1\\s+Peter|2\\s+Peter|1\\s+John|2\\s+John|3\\s+John|Jude|Revelation";
+
+const SPOKEN_NUMBER_WORDS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60,
+  seventy: 70, eighty: 80, ninety: 90
+};
+
+function parseSpokenSmallNumber(phrase) {
+  if (!phrase) return null;
+  const clean = phrase.toLowerCase().replace(/-/g, " ").trim();
+  if (/^\d{1,3}$/.test(clean)) return parseInt(clean, 10);
+  const parts = clean.split(/\s+/).filter(Boolean);
+  let total = 0;
+  for (const p of parts) {
+    if (p === "hundred") {
+      total = (total || 1) * 100;
+    } else if (SPOKEN_NUMBER_WORDS[p] !== undefined) {
+      total += SPOKEN_NUMBER_WORDS[p];
+    } else {
+      return null;
+    }
+  }
+  return total > 0 && total <= 176 ? total : null;
+}
+
+const SPOKEN_NUM_TOKEN = "(?:\\d{1,3}|(?:one\\s+hundred(?:\\s+and)?\\s+)?(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)";
+
+const SPOKEN_CHAPTER_VERSE_WORDS_PATTERN = new RegExp(
+  `\\b(${BIBLE_BOOKS_REGEX_STR})\\s+(?:chapter\\s+)?(${SPOKEN_NUM_TOKEN})(?:\\s*,\\s*|\\s+)(?:verses?\\s+)?(${SPOKEN_NUM_TOKEN})(?:\\s*(?:to|through|thru|-)\\s*(${SPOKEN_NUM_TOKEN}))?\\b`,
+  "gi"
+);
+
 // Matches spoken variations (e.g. "John chapter 3 verse 16" or "Romans 8 28") and normalizes them to "John 3:16"
-const SPOKEN_SCRIPTURE_PATTERN = /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(?:chapter\s+)?(\d{1,3})(?:\s*,\s*|\s+)(?:verses?\s+)?(\d{1,3})\b/gi;
+const SPOKEN_SCRIPTURE_PATTERN = new RegExp(
+  `\\b(${BIBLE_BOOKS_REGEX_STR})\\s+(?:chapter\\s+)?(\\d{1,3})(?:\\s*,\\s*|\\s+)(?:verses?\\s+)?(\\d{1,3})(?:\\s*(?:to|through|thru|-)\\s*(\\d{1,3}))?\\b`,
+  "gi"
+);
 
 // Matches already-formatted scripture references (e.g., "John 3:16", "Romans 8:28", "1 Corinthians 13:4-8")
-const DETECT_SCRIPTURE_PATTERN = /\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(\d{1,3}):(\d{1,3}(?:-\d{1,3})?)\b/gi;
+const DETECT_SCRIPTURE_PATTERN = new RegExp(
+  `\\b(${BIBLE_BOOKS_REGEX_STR})\\s+(\\d{1,3}):(\\d{1,3}(?:-\\d{1,3})?)\\b`,
+  "gi"
+);
 
-function formatCaption(text, preset = "general") {
+const GENERAL_PROPER_NOUN_REPLACEMENTS = [
+  [/\bweyauwega\b/gi, "Weyauwega"],
+  [/\boconomowoc\b/gi, "Oconomowoc"],
+  [/\bwaukesha\b/gi, "Waukesha"],
+  [/\bmanitowoc\b/gi, "Manitowoc"],
+  [/\bfond\s+du\s+lac\b/gi, "Fond du Lac"],
+  [/\bsheboygan\b/gi, "Sheboygan"],
+  [/\bchequamegon\b/gi, "Chequamegon"],
+  [/\bmenards\b/gi, "Menards"],
+  [/\bdondlinger\b/gi, "Dondlinger"],
+  [/\bspoken\s+light\b/gi, "Spoken Light"],
+  [/\bcalvary\s+baptist(?:\s+church)?\b/gi, (m) => /church/i.test(m) ? "Calvary Baptist Church" : "Calvary Baptist"]
+];
+
+function isChurchTenant(tenantId) {
+  if (!tenantId || typeof tenantId !== "string") return true;
+  const clean = tenantId.trim().toLowerCase();
+  return clean === "calvary" || /(?:church|baptist|chapel|ministry|sermon|fellowship|gospel)/i.test(clean);
+}
+
+function defaultPresetForTenant(tenantId) {
+  return isChurchTenant(tenantId) ? "church" : "general";
+}
+
+function normalizeSttMode(mode) {
+  if (!mode || typeof mode !== "string") return "nova-3";
+  const clean = mode.trim().toLowerCase();
+  return (clean === "whisper" || clean === "whisper-turbo" || clean === "eco") ? "whisper-turbo" : "nova-3";
+}
+
+function formatCaption(text, preset = "general", tenantId = null) {
   if (!text) return "";
   let clean = text.trim().replace(/\s+/g, ' ');
   if (clean.length === 0) return "";
 
-  if (preset === "church") {
+  const applyBiblical = preset === "church" || (tenantId ? isChurchTenant(tenantId) && preset !== "community" : false);
+
+  if (applyBiblical) {
     // Apply Biblical and Theological Dictionary Replacements
     for (const [pattern, replacement] of BIBLICAL_REPLACEMENTS) {
       clean = clean.replace(pattern, replacement);
     }
 
-    // Convert spoken scripture variations (e.g. "John chapter 3 verse 16" or "Romans 8 28") -> "John 3:16"
-    clean = clean.replace(SPOKEN_SCRIPTURE_PATTERN, "$1 $2:$3");
+    // Convert spoken word numbers in scripture references (e.g. "John chapter three verse sixteen" or "Genesis one one" -> "Genesis 1:1")
+    clean = clean.replace(SPOKEN_CHAPTER_VERSE_WORDS_PATTERN, (match, book, chRaw, vsRaw, vsEndRaw) => {
+      const ch = parseSpokenSmallNumber(chRaw);
+      const vs = parseSpokenSmallNumber(vsRaw);
+      if (!ch || !vs) return match;
+      const vsEnd = vsEndRaw ? parseSpokenSmallNumber(vsEndRaw) : null;
+      return vsEnd ? `${book} ${ch}:${vs}-${vsEnd}` : `${book} ${ch}:${vs}`;
+    });
+
+    // Convert single-chapter spoken words (e.g. "Leviticus chapter seven" -> "Leviticus chapter 7")
+    clean = clean.replace(
+      new RegExp(`\\b(${BIBLE_BOOKS_REGEX_STR})\\s+chapter\\s+(${SPOKEN_NUM_TOKEN})\\b`, "gi"),
+      (match, book, chRaw) => {
+        const ch = parseSpokenSmallNumber(chRaw);
+        return ch ? `${book} chapter ${ch}` : match;
+      }
+    );
+
+    // Convert spoken numeric scripture variations (e.g. "John chapter 3 verse 16" or "Romans 8 28") -> "John 3:16"
+    clean = clean.replace(SPOKEN_SCRIPTURE_PATTERN, (match, book, ch, vs, vsEnd) => {
+      return vsEnd ? `${book} ${ch}:${vs}-${vsEnd}` : `${book} ${ch}:${vs}`;
+    });
 
     // Convert 3-digit and 4-digit unspaced spoken scriptures (e.g. "James 119" -> "James 1:19", "Proverbs 1821" -> "Proverbs 18:21", "Matthew 1806" -> "Matthew 18:6")
-    clean = clean.replace(/\b(Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1\s+Samuel|2\s+Samuel|1\s+Kings|2\s+Kings|1\s+Chronicles|2\s+Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Psalm|Proverbs|Ecclesiastes|Song\s+of\s+Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1\s+Corinthians|2\s+Corinthians|Galatians|Ephesians|Philippians|Colossians|1\s+Thessalonians|2\s+Thessalonians|1\s+Timothy|2\s+Timothy|Titus|Philemon|Hebrews|James|1\s+Peter|2\s+Peter|1\s+John|2\s+John|3\s+John|Jude|Revelation)\s+(\d{1,2})(\d{2})\b/gi, (match, book, ch, vs) => {
+    clean = clean.replace(new RegExp(`\\b(${BIBLE_BOOKS_REGEX_STR})\\s+(\\d{1,2})(\\d{2})\\b`, "gi"), (match, book, ch, vs) => {
       return `${book} ${ch}:${parseInt(vs, 10)}`;
     });
+  } else {
+    for (const [pattern, replacement] of GENERAL_PROPER_NOUN_REPLACEMENTS) {
+      clean = clean.replace(pattern, replacement);
+    }
   }
 
   clean = clean.charAt(0).toUpperCase() + clean.slice(1);
@@ -467,6 +587,42 @@ function extractScripturesFromText(text) {
 const MIN_CHUNK_BYTES = 160000; // ~5.0s of continuous speech for maximum Whisper acoustic context and natural sentence structure
 const PAUSE_DEBOUNCE_MS = 850;   // 850ms natural breath / pause flush
 const MIN_PAUSE_BYTES = 16000;   // Flush on pause if at least 0.5s audio accumulated
+const D1_CONTEXT_TTL_MS = 5 * 60 * 1000; // Refresh D1 lexicon cache every 5 mins
+const STREAM_IDLE_NO_AUDIO_MS = 25000;   // Close Nova-3 WS after 25s with no incoming frames
+const STREAM_IDLE_SILENCE_MS = 35000;    // Close Nova-3 WS after 35s of continuous near-silent PCM & no transcript
+const PCM_SILENCE_PEAK_INT16 = 450;      // ~1.4% full-scale peak threshold for server-side silence backstop
+const PCM_SILENCE_RMS_INT16 = 130;
+
+function parseLexiconTerms(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  return raw
+    .split(/[,;\n|]+/)
+    .map((t) => t.replace(/^[\s"'`•\-]+|[\s"'`.,;:!?]+$/g, "").replace(/\s+/g, " ").trim())
+    .filter((t) => {
+      if (!t || t.length > 48) return false;
+      if (t.length >= 3) return true;
+      return /^[A-Z0-9]{2,3}$/.test(t);
+    });
+}
+
+function measureInt16PcmActivity(buf) {
+  if (!buf || buf.byteLength < 2) return { rms: 0, peak: 0 };
+  const view = buf instanceof ArrayBuffer
+    ? new Int16Array(buf, 0, Math.floor(buf.byteLength / 2))
+    : new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 2));
+  let sumSq = 0;
+  let peak = 0;
+  const step = view.length > 800 ? 2 : 1;
+  let count = 0;
+  for (let i = 0; i < view.length; i += step) {
+    const v = view[i];
+    const abs = v < 0 ? -v : v;
+    if (abs > peak) peak = abs;
+    sumSq += v * v;
+    count++;
+  }
+  return { rms: count > 0 ? Math.sqrt(sumSq / count) : 0, peak };
+}
 
 async function ensureTables(db) {
   if (!db) return;
@@ -592,13 +748,19 @@ export class CaptionDurableObject {
     this.currentChapterAnchor = null;
     this.tablesEnsured = false;
     this.recentScriptures = [];
+    this.d1Context = "";
+    this.d1TheologicalContext = "";
     this.d1ContextFetchedAt = 0;
+    this.activeKeyterms = [];
+    this.activeKeytermMode = "none";
     this.overlayStyle = "broadcast";
     this.overlayScale = 1.0;
     this.sourceLanguage = "en";
     this.targetLanguage = "es";
-    this.contextPreset = "general";
+    this.contextPreset = "church";
+    this.contextPresetExplicit = false;
     this.customContext = "";
+    this.sttPreferredMode = "nova-3";
     this.activeStreamSessions = new Set();
     this.activeSttEngine = "idle";
     this.interimSeq = 0;
@@ -616,8 +778,14 @@ export class CaptionDurableObject {
           if (typeof saved.overlayScale === "number") this.overlayScale = saved.overlayScale;
           if (saved.sourceLanguage) this.sourceLanguage = saved.sourceLanguage === "auto" ? "auto" : normalizeLanguage(saved.sourceLanguage);
           if (saved.targetLanguage) this.targetLanguage = normalizeLanguage(saved.targetLanguage);
-          if (saved.contextPreset) this.contextPreset = normalizeContextPreset(saved.contextPreset);
+          if (saved.contextPresetExplicit === true && saved.contextPreset) {
+            this.contextPreset = normalizeContextPreset(saved.contextPreset);
+            this.contextPresetExplicit = true;
+          } else if (saved.contextPreset && normalizeContextPreset(saved.contextPreset) === "church") {
+            this.contextPreset = "church";
+          }
           if (typeof saved.customContext === "string") this.customContext = saved.customContext;
+          if (saved.sttPreferredMode) this.sttPreferredMode = normalizeSttMode(saved.sttPreferredMode);
           if (saved.currentMode === "worship" || saved.currentMode === "sermon") this.currentMode = saved.currentMode;
         }
       } catch (_) {}
@@ -631,9 +799,88 @@ export class CaptionDurableObject {
       sourceLanguage: this.sourceLanguage,
       targetLanguage: this.targetLanguage,
       contextPreset: this.contextPreset,
+      contextPresetExplicit: this.contextPresetExplicit,
       customContext: this.customContext,
+      sttPreferredMode: this.sttPreferredMode,
       currentMode: this.currentMode
     }).catch(() => {});
+  }
+
+  getEffectivePreset(overridePreset = null) {
+    if (overridePreset) return normalizeContextPreset(overridePreset);
+    if (this.contextPresetExplicit && this.contextPreset) return this.contextPreset;
+    return defaultPresetForTenant(this.tenantId);
+  }
+
+  async loadD1LexiconContext(force = false) {
+    if (!this.env.DB) return this.d1Context || "";
+    const now = Date.now();
+    if (!force && this.d1ContextFetchedAt > 0 && (now - this.d1ContextFetchedAt) < D1_CONTEXT_TTL_MS) {
+      return this.d1Context || "";
+    }
+    try {
+      if (!this.tablesEnsured) {
+        await ensureTables(this.env.DB);
+        this.tablesEnsured = true;
+      }
+      const row = await this.env.DB.prepare(
+        "SELECT theological_context, context_string FROM context ORDER BY id DESC LIMIT 1"
+      ).first();
+      if (row) {
+        this.d1TheologicalContext = (row.theological_context || "").trim();
+        this.d1Context = (row.context_string || row.theological_context || "").trim();
+      }
+      this.d1ContextFetchedAt = now;
+    } catch (err) {
+      console.warn("D1 lexicon fetch failed:", err?.message || err);
+    }
+    return this.d1Context || "";
+  }
+
+  buildKeytermList(customKeywords = "", activePreset = "church") {
+    const seen = new Set();
+    const out = [];
+    const pushTerms = (terms) => {
+      for (const term of terms) {
+        const key = term.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(term);
+        if (out.length >= 65) return;
+      }
+    };
+
+    // Priority 1: Live booth custom vocabulary
+    pushTerms(parseLexiconTerms(customKeywords || this.customContext || ""));
+
+    // Priority 2: Recently spoken scriptures
+    const recentHint = this.getRecentScriptureHint();
+    if (recentHint) pushTerms(parseLexiconTerms(recentHint));
+
+    // Priority 3: Live D1 spoken_light_lexicon context table
+    const d1Terms = parseLexiconTerms(this.d1Context || this.d1TheologicalContext || "");
+    if (activePreset === "church" || isChurchTenant(this.tenantId)) {
+      pushTerms(d1Terms);
+    } else if (d1Terms.length > 0) {
+      // Even in general/community rooms, preserve proper nouns & local Wisconsin/DGC lexicon terms
+      pushTerms(d1Terms.filter((t) => /^[A-Z]/.test(t)));
+    }
+
+    // Priority 4: Core Calvary / Biblical anchor terms if D1 was sparse
+    if (activePreset === "church" && out.length < 12) {
+      pushTerms(["Pastor Jay", "Calvary Baptist Church", "Jesus Christ", "Holy Spirit", "Scripture", "Gospel", "Old Testament", "New Testament"]);
+    }
+
+    // Enforce Deepgram Nova-3 ~450-token safety cap
+    const bounded = [];
+    let tokenBudget = 0;
+    for (const term of out) {
+      const approxTokens = term.split(/\s+/).length + 1;
+      if (tokenBudget + approxTokens > 420) break;
+      bounded.push(term);
+      tokenBudget += approxTokens;
+    }
+    return bounded;
   }
 
   getRecentScriptureHint() {
@@ -750,6 +997,9 @@ export class CaptionDurableObject {
     const reqTenant = url.searchParams.get("room") || url.searchParams.get("tenant") || request.headers.get("X-Tenant-ID");
     if (reqTenant && reqTenant.trim()) {
       this.tenantId = reqTenant.trim().toLowerCase();
+      if (!this.contextPresetExplicit) {
+        this.contextPreset = defaultPresetForTenant(this.tenantId);
+      }
     }
 
     // Real-Time Streaming Audio Ingest WebSocket -> Cloudflare Workers AI @cf/deepgram/nova-3
@@ -776,6 +1026,7 @@ export class CaptionDurableObject {
         tenantId: this.tenantId,
         mode: this.currentMode,
         sttEngine: this.activeSttEngine,
+        sttPreferredMode: this.sttPreferredMode,
         isRecording: this.isRecordingArchive,
         sermonId: this.currentSermonId,
         currentChapter: this.currentChapterTitle,
@@ -784,8 +1035,10 @@ export class CaptionDurableObject {
         sourceLanguage: this.sourceLanguage,
         targetLanguage: this.targetLanguage,
         socketLanguage: effectiveLang,
-        contextPreset: this.contextPreset,
+        contextPreset: this.getEffectivePreset(),
         customContext: this.customContext,
+        activeKeytermCount: this.activeKeyterms.length,
+        activeKeytermMode: this.activeKeytermMode,
         supportedLanguages: Object.values(SUPPORTED_LANGUAGES)
       }));
       this.broadcastViewerStats();
@@ -798,6 +1051,11 @@ export class CaptionDurableObject {
         tenantId: this.tenantId,
         mode: this.currentMode,
         sttEngine: this.activeSttEngine,
+        sttPreferredMode: this.sttPreferredMode,
+        contextPreset: this.getEffectivePreset(),
+        activeKeytermCount: this.activeKeyterms.length,
+        activeKeytermMode: this.activeKeytermMode,
+        d1ContextLoaded: Boolean(this.d1Context && this.d1Context.length > 0),
         activeAudioStreams: this.activeStreamSessions.size,
         lastTranslateMs: this.lastTranslateMs,
         lastStreamError: this.lastStreamError,
@@ -1201,9 +1459,9 @@ export class CaptionDurableObject {
           } catch (_) {}
         }
 
-        // 2. Determine active vocabulary preset (general, church, community) + optional custom keywords
+        // 2. Determine active vocabulary preset (church default for Calvary/church rooms) + custom keywords + live D1 lexicon
         const reqPresetHeader = request.headers.get("X-Context-Preset");
-        const activePreset = reqPresetHeader ? normalizeContextPreset(reqPresetHeader) : (this.contextPreset || "general");
+        const activePreset = reqPresetHeader ? normalizeContextPreset(reqPresetHeader) : this.getEffectivePreset();
         const reqCustomHeader = request.headers.get("X-Custom-Context") || "";
         let customKeywords = this.customContext || "";
         if (reqCustomHeader) {
@@ -1212,13 +1470,19 @@ export class CaptionDurableObject {
           } catch (_) {}
         }
 
-        // 3. Build optimized Whisper initial prompt based on active preset
+        await this.loadD1LexiconContext();
+        const lexiconTerms = this.buildKeytermList(customKeywords, activePreset);
+        this.activeKeyterms = lexiconTerms;
+        this.activeKeytermMode = lexiconTerms.length > 0 ? "whisper_initial_prompt" : "none";
+
+        // 3. Build optimized Whisper initial prompt prioritizing live D1 lexicon + custom terms + recent scriptures + continuity
         const presetBase = (CONTEXT_PRESETS[activePreset] || CONTEXT_PRESETS.general).prompt;
-        const scriptureHint = activePreset === "church" ? this.getRecentScriptureHint() : "";
+        const scriptureHint = (activePreset === "church" || isChurchTenant(this.tenantId)) ? this.getRecentScriptureHint() : "";
         const promptScripture = scriptureHint ? ` Scripture: ${scriptureHint}.` : "";
-        const promptCustom = customKeywords ? ` Vocabulary: ${customKeywords}.` : "";
-        const historicalMemory = slidingContext ? ` Previous: ${slidingContext}` : "";
-        const fullInitialPrompt = `${presetBase}${promptScripture}${promptCustom}${historicalMemory}`.slice(0, 800);
+        const promptLexicon = lexiconTerms.length > 0 ? ` Lexicon: ${lexiconTerms.join(", ")}.` : "";
+        const trimmedSliding = slidingContext ? slidingContext.slice(-180) : "";
+        const historicalMemory = trimmedSliding ? ` Previous: ${trimmedSliding}` : "";
+        const fullInitialPrompt = `${promptLexicon}${promptScripture} ${presetBase}${historicalMemory}`.trim().slice(0, 800);
 
         // 4. Run Whisper Large v3 Turbo using required Base64 string schema + VAD filter
         const reqSourceParam = url.searchParams.get("sourceLang") || request.headers.get("X-Source-Language");
@@ -1301,7 +1565,7 @@ export class CaptionDurableObject {
 
 
           if (!isHallucinationOrProfane(rawText)) {
-            let captionText = formatCaption(rawText, activePreset);
+            let captionText = formatCaption(rawText, activePreset, this.tenantId);
             if (captionText.length > 0) {
               this.lastTranscription = captionText;
               this.lastTranscriptionTime = Date.now();
@@ -1370,6 +1634,8 @@ export class CaptionDurableObject {
                 sourceText: captionText,
                 sourceLanguage: detectedSourceLang,
                 language: primaryLang,
+                contextPreset: activePreset,
+                lexiconTermsUsed: lexiconTerms.length,
                 whisperModel,
                 whisperMs,
                 translateMs
@@ -1430,23 +1696,42 @@ export class CaptionDurableObject {
     this.activeSttEngine = "idle";
   }
 
-  async openNova3WebSocket(sourceLang) {
+  async openNova3WebSocket(sourceLang, keyterms = []) {
     const langCode = sourceLang && sourceLang !== "auto" ? normalizeLanguage(sourceLang) : "multi";
-    const attempts = [
+    const baseFull = {
+      encoding: "linear16",
+      sample_rate: "16000",
+      interim_results: "true",
+      smart_format: "true",
+      punctuate: "true",
+      endpointing: "300",
+      language: langCode
+    };
+
+    const attempts = [];
+    // Deepgram Nova-3 keyterm prompting applies to English streams (not 'multi')
+    if (langCode === "en" && Array.isArray(keyterms) && keyterms.length > 0) {
+      attempts.push({
+        name: "nova3_keyterm_arr",
+        keytermMode: "array",
+        input: { ...baseFull, keyterm: keyterms }
+      });
+      attempts.push({
+        name: "nova3_keyterm_str",
+        keytermMode: "string",
+        input: { ...baseFull, keyterm: keyterms.join(", ") }
+      });
+    }
+
+    attempts.push(
       {
         name: "nova3_str_full",
-        input: {
-          encoding: "linear16",
-          sample_rate: "16000",
-          interim_results: "true",
-          smart_format: "true",
-          punctuate: "true",
-          endpointing: "300",
-          language: langCode
-        }
+        keytermMode: "none",
+        input: baseFull
       },
       {
         name: "nova3_str_min",
+        keytermMode: "none",
         input: {
           encoding: "linear16",
           sample_rate: "16000",
@@ -1455,6 +1740,7 @@ export class CaptionDurableObject {
       },
       {
         name: "nova3_str_bare",
+        keytermMode: "none",
         input: {
           encoding: "linear16",
           sample_rate: "16000"
@@ -1462,12 +1748,13 @@ export class CaptionDurableObject {
       },
       {
         name: "nova3_num_bare",
+        keytermMode: "none",
         input: {
           encoding: "linear16",
           sample_rate: 16000
         }
       }
-    ];
+    );
 
     const errors = [];
     for (const attempt of attempts) {
@@ -1475,8 +1762,8 @@ export class CaptionDurableObject {
         const res = await this.env.AI.run("@cf/deepgram/nova-3", attempt.input, { websocket: true });
         const ws = res?.webSocket || (typeof res?.accept === "function" ? res : null);
         if (ws) {
-          this.lastStreamError = null;
-          return { ws, profile: attempt.name };
+          this.lastStreamError = errors.length > 0 ? `fallback_notes: ${errors.join(" | ")}` : null;
+          return { ws, profile: attempt.name, keytermMode: attempt.keytermMode, keytermCount: attempt.keytermMode === "none" ? 0 : keyterms.length };
         }
         let bodySnippet = "";
         try {
@@ -1501,6 +1788,8 @@ export class CaptionDurableObject {
     const reqSource = url.searchParams.get("sourceLang");
     const reqTarget = url.searchParams.get("lang");
     const reqPreset = url.searchParams.get("preset");
+    const reqCustom = url.searchParams.get("customContext");
+    const reqPresetExplicit = url.searchParams.get("presetExplicit") === "1";
     if (reqSource) {
       this.sourceLanguage = reqSource.trim().toLowerCase() === "auto" ? "auto" : normalizeLanguage(reqSource);
     }
@@ -1508,20 +1797,39 @@ export class CaptionDurableObject {
       this.targetLanguage = normalizeLanguage(reqTarget);
     }
     if (reqPreset) {
-      this.contextPreset = normalizeContextPreset(reqPreset);
+      const normPreset = normalizeContextPreset(reqPreset);
+      if (reqPresetExplicit || normPreset === "church" || !isChurchTenant(this.tenantId)) {
+        this.contextPreset = normPreset;
+        if (reqPresetExplicit) this.contextPresetExplicit = true;
+      }
+    }
+    if (typeof reqCustom === "string" && reqCustom.trim()) {
+      this.customContext = reqCustom.trim().slice(0, 300);
+    }
+
+    // Never open a paid Nova-3 socket if room is paused in worship mode
+    if (this.currentMode === "worship") {
+      try {
+        server.send(JSON.stringify({ type: "stream_standby", reason: "paused" }));
+        server.close(1000, "paused");
+      } catch (_) {}
+      return new Response(null, { status: 101, webSocket: client });
     }
 
     let dgWs = null;
-    let keepAliveTimer = null;
+    let idleCheckTimer = null;
     let closed = false;
-    let lastAudioSentAt = Date.now();
+    const openedAt = Date.now();
+    let lastAudioSentAt = openedAt;
+    let lastSpeechAudioAt = openedAt;
+    let lastTranscriptAt = openedAt;
     const pendingAudioFrames = [];
 
     const session = {
       close: (reason = "closed") => {
         if (closed) return;
         closed = true;
-        if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+        if (idleCheckTimer) { clearInterval(idleCheckTimer); idleCheckTimer = null; }
         this.activeStreamSessions.delete(session);
         if (this.activeStreamSessions.size === 0) this.activeSttEngine = "idle";
         if (dgWs) {
@@ -1539,14 +1847,23 @@ export class CaptionDurableObject {
       try { server.send(JSON.stringify(obj)); } catch (_) {}
     };
 
-    // Connect upstream Deepgram Nova-3 WebSocket on Cloudflare Edge
+    // Connect upstream Deepgram Nova-3 WebSocket on Cloudflare Edge with live D1 lexicon keyterms
     const connectUpstream = async () => {
       try {
         if (!this.env.AI) throw new Error("Workers AI binding unavailable");
-        const opened = await this.openNova3WebSocket(this.sourceLanguage);
+        await this.loadD1LexiconContext();
+        const activePreset = this.getEffectivePreset();
+        const keyterms = this.buildKeytermList(this.customContext, activePreset);
+        const opened = await this.openNova3WebSocket(this.sourceLanguage, keyterms);
+        if (closed) {
+          try { opened.ws.close(1000, "closed_during_init"); } catch (_) {}
+          return;
+        }
         dgWs = opened.ws;
         dgWs.accept();
         this.activeSttEngine = `nova-3 (${opened.profile})`;
+        this.activeKeyterms = keyterms;
+        this.activeKeytermMode = opened.keytermMode;
 
         // Flush any early PCM frames buffered during WS handshake
         while (pendingAudioFrames.length > 0 && dgWs && !closed) {
@@ -1557,15 +1874,37 @@ export class CaptionDurableObject {
         safeSendClient({
           type: "stream_ready",
           engine: "nova-3",
+          profile: opened.profile,
           sampleRate: 16000,
           sourceLanguage: this.sourceLanguage,
-          targetLanguage: this.targetLanguage
+          targetLanguage: this.targetLanguage,
+          contextPreset: activePreset,
+          keytermCount: opened.keytermCount,
+          keytermMode: opened.keytermMode,
+          d1ContextLoaded: Boolean(this.d1Context)
         });
 
-        // Send Deepgram KeepAlive during silence or worship pause so the WS stays warm
-        keepAliveTimer = setInterval(() => {
+        // Bounded KeepAlive + hard idle/silence/pause socket shutdown to protect billing cap
+        idleCheckTimer = setInterval(() => {
           if (closed || !dgWs) return;
-          if (Date.now() - lastAudioSentAt >= 4500) {
+          const now = Date.now();
+          if (this.currentMode === "worship") {
+            safeSendClient({ type: "stream_standby", reason: "paused" });
+            session.close("paused_worship");
+            return;
+          }
+          if (now - lastAudioSentAt >= STREAM_IDLE_NO_AUDIO_MS) {
+            safeSendClient({ type: "stream_standby", reason: "idle_no_audio" });
+            session.close("idle_no_audio");
+            return;
+          }
+          const lastActivity = Math.max(lastSpeechAudioAt, lastTranscriptAt);
+          if (now - lastActivity >= STREAM_IDLE_SILENCE_MS) {
+            safeSendClient({ type: "stream_standby", reason: "idle_silence" });
+            session.close("idle_silence");
+            return;
+          }
+          if (now - lastAudioSentAt >= 4500) {
             try { dgWs.send(JSON.stringify({ type: "KeepAlive" })); } catch (_) {}
           }
         }, 5000);
@@ -1584,7 +1923,10 @@ export class CaptionDurableObject {
               ? normalizeLanguage(payload.channel.detected_language)
               : (this.sourceLanguage === "auto" ? "en" : (this.sourceLanguage || "en"));
 
-            this.lastAudioActivityTime = Date.now();
+            const now = Date.now();
+            lastTranscriptAt = now;
+            lastSpeechAudioAt = now;
+            this.lastAudioActivityTime = now;
             this.handleRealtimeTranscript(rawText, {
               isFinal,
               speechFinal,
@@ -1630,24 +1972,44 @@ export class CaptionDurableObject {
         }
         try {
           const cmd = JSON.parse(ev.data);
-          if (cmd.type === "stop") {
-            session.close("client_stop");
+          if (cmd.type === "stop" || cmd.type === "pause" || cmd.type === "idle_standby") {
+            session.close(`client_${cmd.type}`);
           } else if (cmd.type === "set_language" && cmd.language) {
             this.targetLanguage = normalizeLanguage(cmd.language);
             this.persistRoomConfig();
           } else if (cmd.type === "set_preset" && cmd.preset) {
             this.contextPreset = normalizeContextPreset(cmd.preset);
+            if (cmd.explicit !== false) this.contextPresetExplicit = true;
+            if (typeof cmd.customContext === "string") {
+              this.customContext = cmd.customContext.trim().slice(0, 300);
+            }
             this.persistRoomConfig();
+          } else if (cmd.type === "set_stt_mode" && cmd.mode) {
+            this.sttPreferredMode = normalizeSttMode(cmd.mode);
+            this.persistRoomConfig();
+            if (this.sttPreferredMode === "whisper-turbo") {
+              session.close("switched_to_whisper");
+            }
           }
         } catch (_) {}
         return;
       }
 
       // Raw 16kHz Int16 PCM binary audio frame (~100ms = 3200 bytes)
-      if (this.currentMode === "worship") return;
+      if (this.currentMode === "worship") {
+        safeSendClient({ type: "stream_standby", reason: "paused" });
+        session.close("paused_worship");
+        return;
+      }
       this.totalStreamChunks++;
-      lastAudioSentAt = Date.now();
-      this.lastAudioActivityTime = lastAudioSentAt;
+      const now = Date.now();
+      lastAudioSentAt = now;
+      this.lastAudioActivityTime = now;
+
+      const pcmStats = measureInt16PcmActivity(ev.data);
+      if (pcmStats.peak >= PCM_SILENCE_PEAK_INT16 || pcmStats.rms >= PCM_SILENCE_RMS_INT16) {
+        lastSpeechAudioAt = now;
+      }
 
       if (dgWs) {
         try { dgWs.send(ev.data); } catch (_) {}
@@ -1724,12 +2086,12 @@ export class CaptionDurableObject {
 
   async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs }) {
     if (this.currentMode === "worship") return;
-    const activePreset = this.contextPreset || "general";
+    const activePreset = this.getEffectivePreset();
     const srcLang = detectedSourceLang || "en";
 
     if (!isFinal) {
       if (isHallucinationOrProfane(rawText) || isSingingOrMusic(rawText)) return;
-      const captionText = formatCaption(rawText, activePreset);
+      const captionText = formatCaption(rawText, activePreset, this.tenantId);
       if (!captionText || captionText === this.lastInterimText) return;
       this.lastInterimText = captionText;
       const seq = ++this.interimSeq;
@@ -1767,7 +2129,7 @@ export class CaptionDurableObject {
     }
 
     if (isHallucinationOrProfane(rawText)) return;
-    const captionText = formatCaption(rawText, activePreset);
+    const captionText = formatCaption(rawText, activePreset, this.tenantId);
     if (!captionText) return;
 
     this.lastTranscription = captionText;
@@ -1954,10 +2316,21 @@ export class CaptionDurableObject {
             this.lastTranscription = "";
             this.lastInterimText = "";
             this.interimSeq++;
+            this.closeAllAudioStreams("paused_worship");
             this.broadcast({ type: "clear", reason: "worship_mode" });
           }
           this.persistRoomConfig();
           this.broadcast({ type: "mode_change", mode: this.currentMode });
+          return;
+        }
+
+        if (cmd.type === "set_stt_mode") {
+          this.sttPreferredMode = normalizeSttMode(cmd.mode);
+          if (this.sttPreferredMode === "whisper-turbo") {
+            this.closeAllAudioStreams("switched_to_whisper");
+          }
+          this.persistRoomConfig();
+          this.broadcast({ type: "stt_mode_change", sttMode: this.sttPreferredMode });
           return;
         }
 
@@ -1998,14 +2371,19 @@ export class CaptionDurableObject {
         }
 
         if (cmd.type === "set_context_preset") {
-          this.contextPreset = normalizeContextPreset(cmd.preset);
+          const nextPreset = normalizeContextPreset(cmd.preset);
+          const isExplicit = cmd.explicit === true;
+          if (isExplicit || nextPreset === "church" || !isChurchTenant(this.tenantId)) {
+            this.contextPreset = nextPreset;
+            if (isExplicit) this.contextPresetExplicit = true;
+          }
           if (typeof cmd.customContext === "string") {
             this.customContext = cmd.customContext.trim().slice(0, 300);
           }
           this.persistRoomConfig();
           this.broadcast({
             type: "context_preset_change",
-            preset: this.contextPreset,
+            preset: this.getEffectivePreset(),
             customContext: this.customContext
           });
           return;

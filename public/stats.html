@@ -148,6 +148,8 @@
       <div style="font-size:0.9rem; line-height:1.7; color:#d1d5db;">
         <div><strong>Room / Tenant:</strong> <span id="statTenant">--</span></div>
         <div><strong>Broadcast Mode:</strong> <span id="statMode">--</span></div>
+        <div><strong>Preferred Engine:</strong> <span id="statPreferred">--</span></div>
+        <div><strong>Context Preset &amp; Lexicon:</strong> <span id="statLexicon">--</span></div>
         <div><strong>Languages:</strong> <span id="statLangs">--</span></div>
         <div><strong>Active Audio Streams:</strong> <span id="statStreams">--</span></div>
         <div><strong>Archive Recording:</strong> <span id="statRecording">--</span></div>
@@ -168,6 +170,8 @@
         document.getElementById('statLatency').innerText = data.lastTranslateMs ? `${data.lastTranslateMs}ms` : '--';
         document.getElementById('statTenant').innerText = data.tenantId || room;
         document.getElementById('statMode').innerText = (data.mode || 'sermon').toUpperCase();
+        document.getElementById('statPreferred').innerText = (data.sttPreferredMode || 'nova-3').toUpperCase();
+        document.getElementById('statLexicon').innerText = `${(data.contextPreset || 'church').toUpperCase()} • ${data.activeKeytermCount ?? 0} keyterms (${data.activeKeytermMode || 'none'}) • D1: ${data.d1ContextLoaded ? 'LOADED' : 'IDLE'}`;
         document.getElementById('statLangs').innerText = `${(data.sourceLanguage || 'en').toUpperCase()} -> ${(data.targetLanguage || 'es').toUpperCase()}`;
         document.getElementById('statStreams').innerText = data.activeAudioStreams ?? 0;
         document.getElementById('statRecording').innerText = data.isRecording ? `Recording (${data.currentSermonId})` : 'Off';

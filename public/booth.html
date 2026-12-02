@@ -592,21 +592,32 @@
         </div>
       </div>
 
-      <!-- VOCABULARY CONTEXT PRESET -->
+      <!-- VOCABULARY CONTEXT PRESET & STT ENGINE SELECTOR -->
       <div class="subcard">
         <div class="subcard-header">
           <div>
-            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Context</div>
-            <div style="font-size:0.75rem; color:var(--muted);">Helps Whisper spell domain terms, names, or topics accurately before translating.</div>
+            <div style="font-size:0.9rem; font-weight:800; color:#ffffff;">🧠 Speech Recognition Engine &amp; Lexicon</div>
+            <div style="font-size:0.75rem; color:var(--muted);">Live D1 lexicon + custom vocabulary boost Nova-3 &amp; Whisper accuracy. Nova-3 auto-sleeps on pause or 25s silence ($0/min).</div>
           </div>
+          <div id="activeEngineBadge" class="pill-badge" style="background:#1e3a8a; color:#93c5fd;">ENGINE: NOVA-3</div>
+        </div>
+        <div class="lang-grid">
+          <button type="button" class="choice-btn stt-mode-btn active" data-stt="nova-3" style="flex:1; min-width:160px;">
+            <span class="choice-title">⚡ Nova-3 Real-Time</span>
+            <span class="choice-desc">Instant interim captions • Auto-sleeps on silence</span>
+          </button>
+          <button type="button" class="choice-btn stt-mode-btn" data-stt="whisper-turbo" style="flex:1; min-width:160px;">
+            <span class="choice-title">💰 Whisper Turbo Eco</span>
+            <span class="choice-desc">1.6s VAD chunks • ~18× lower cost</span>
+          </button>
         </div>
         <div class="preset-row">
           <select id="contextPresetSelect" aria-label="Speech Context Preset">
+            <option value="church">Church / Sermon (Calvary Lexicon + Scripture)</option>
             <option value="general">General / Live Event</option>
-            <option value="church">Church / Sermon</option>
             <option value="community">School / Municipal / Community</option>
           </select>
-          <input type="text" id="customContextInput" placeholder="Optional names or vocabulary (e.g. Wisconsin Rapids, keynote speaker name...)">
+          <input type="text" id="customContextInput" placeholder="Extra names or vocabulary (e.g. Pastor Jay, Weyauwega, Melchizedek...)">
         </div>
       </div>
 
@@ -708,7 +719,11 @@
     let ws = null;
     let audioWs = null;
     let audioWsReconnectTimer = null;
-    let useHttpFallback = false;
+    let sttPreferredMode = localStorage.getItem('spoken_light_stt_mode') === 'whisper-turbo' ? 'whisper-turbo' : 'nova-3';
+    let useHttpFallback = sttPreferredMode === 'whisper-turbo';
+    let isStreamStandby = false;
+    let lastSpeechAt = 0;
+    let activeKeytermCount = 0;
     let wsConsecutiveFastCloses = 0;
     let heartbeatInterval = null;
     let audioContext = null;
@@ -727,7 +742,12 @@
     let currentLanguage = (urlParams.get('lang') || localStorage.getItem('spoken_light_target_lang') || 'es').toLowerCase();
     if (!LANG_LABELS[currentLanguage]) currentLanguage = 'es';
 
-    let currentPreset = localStorage.getItem('spoken_light_context_preset') || 'general';
+    const isChurchRoom = activeRoom === 'calvary' || /(?:church|baptist|chapel|ministry|sermon|fellowship|gospel)/i.test(activeRoom);
+    const defaultPresetForRoom = isChurchRoom ? 'church' : 'general';
+    let presetExplicitlyChosen = localStorage.getItem('spoken_light_context_preset_v2_explicit') === '1';
+    let currentPreset = presetExplicitlyChosen
+      ? (localStorage.getItem('spoken_light_context_preset') || defaultPresetForRoom)
+      : defaultPresetForRoom;
     let customContextText = localStorage.getItem('spoken_light_custom_context') || '';
 
     let currentOverlayStyle = localStorage.getItem('spoken_light_overlay_style') || 'broadcast';
@@ -760,6 +780,8 @@
     const viewerStatsLabel = document.getElementById('viewerStatsLabel');
     const contextPresetSelect = document.getElementById('contextPresetSelect');
     const customContextInput = document.getElementById('customContextInput');
+    const activeEngineBadge = document.getElementById('activeEngineBadge');
+    const sttModeButtons = document.querySelectorAll('.stt-mode-btn');
     const activeStyleBadge = document.getElementById('activeStyleBadge');
     const scaleLabel = document.getElementById('scaleLabel');
     const styleButtons = document.querySelectorAll('.style-choice');
@@ -805,30 +827,104 @@
     langQuickBtns.forEach(btn => btn.addEventListener('click', () => sendLanguageSetting(btn.dataset.lang)));
     languageSelect.addEventListener('change', () => sendLanguageSetting(languageSelect.value));
 
+    // STT Engine Mode State (Nova-3 Real-Time vs Whisper Turbo Eco)
+    function updateSttModeUI(mode) {
+      sttPreferredMode = mode === 'whisper-turbo' ? 'whisper-turbo' : 'nova-3';
+      localStorage.setItem('spoken_light_stt_mode', sttPreferredMode);
+      sttModeButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.stt === sttPreferredMode));
+      if (sttPreferredMode === 'whisper-turbo') {
+        activeEngineBadge.innerText = 'ENGINE: WHISPER TURBO ECO';
+        activeEngineBadge.style.background = '#065f46';
+        activeEngineBadge.style.color = '#6ee7b7';
+      } else {
+        const ktLabel = activeKeytermCount > 0 ? ` • ${activeKeytermCount} KEYTERMS` : '';
+        activeEngineBadge.innerText = `ENGINE: NOVA-3${ktLabel}`;
+        activeEngineBadge.style.background = '#1e3a8a';
+        activeEngineBadge.style.color = '#93c5fd';
+      }
+    }
+
+    function setSttMode(mode) {
+      const next = mode === 'whisper-turbo' ? 'whisper-turbo' : 'nova-3';
+      updateSttModeUI(next);
+      useHttpFallback = next === 'whisper-turbo';
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'set_stt_mode', mode: next }));
+      }
+      if (isStreaming) {
+        if (next === 'whisper-turbo') {
+          isStreamStandby = false;
+          closeAudioStreamSocket('stop');
+          micStatus.innerText = currentMode === 'worship'
+            ? 'Mic: Paused ($0/min)'
+            : 'Mic: Live 16kHz • Whisper Turbo Eco (VAD)';
+          micStatus.style.color = currentMode === 'worship' ? '#f59e0b' : '#22c55e';
+        } else {
+          if (currentMode === 'worship') {
+            isStreamStandby = true;
+            closeAudioStreamSocket('pause');
+            micStatus.innerText = 'Mic: Paused (Nova-3 disconnected — $0/min)';
+            micStatus.style.color = '#f59e0b';
+          } else {
+            isStreamStandby = false;
+            lastSpeechAt = Date.now();
+            micStatus.innerText = 'Mic: Connecting Nova-3 Stream...';
+            micStatus.style.color = '#60a5fa';
+            openAudioStreamSocket();
+          }
+        }
+      }
+      showToast(next === 'whisper-turbo' ? '💰 Switched to Whisper Turbo Eco (~18× cheaper)' : '⚡ Switched to Nova-3 Real-Time (auto-sleeps on silence)', '#2563eb');
+    }
+
+    sttModeButtons.forEach(btn => btn.addEventListener('click', () => setSttMode(btn.dataset.stt)));
+
     // Context Preset State
-    function syncContextPreset() {
-      currentPreset = contextPresetSelect.value || 'general';
+    function syncContextPreset(explicit = true, reconnectIfLive = false) {
+      currentPreset = contextPresetSelect.value || defaultPresetForRoom;
       customContextText = (customContextInput.value || '').trim();
+      if (explicit) {
+        presetExplicitlyChosen = true;
+        localStorage.setItem('spoken_light_context_preset_v2_explicit', '1');
+      }
       localStorage.setItem('spoken_light_context_preset', currentPreset);
       localStorage.setItem('spoken_light_custom_context', customContextText);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'set_context_preset',
           preset: currentPreset,
-          customContext: customContextText
+          customContext: customContextText,
+          explicit
         }));
       }
       if (audioWs && audioWs.readyState === WebSocket.OPEN) {
-        audioWs.send(JSON.stringify({ type: 'set_preset', preset: currentPreset }));
+        audioWs.send(JSON.stringify({
+          type: 'set_preset',
+          preset: currentPreset,
+          customContext: customContextText,
+          explicit
+        }));
+        if (reconnectIfLive && isStreaming && !useHttpFallback && !isStreamStandby && currentMode !== 'worship') {
+          // Reconnect Nova-3 WS cleanly so updated keyterms take effect immediately
+          closeAudioStreamSocket('refresh_keyterms');
+          setTimeout(() => {
+            if (isStreaming && !useHttpFallback && !isStreamStandby && currentMode !== 'worship') {
+              openAudioStreamSocket();
+            }
+          }, 120);
+        }
       }
     }
     contextPresetSelect.value = currentPreset;
     customContextInput.value = customContextText;
     contextPresetSelect.addEventListener('change', () => {
-      syncContextPreset();
+      syncContextPreset(true, true);
       showToast(`🧠 Context preset: ${contextPresetSelect.options[contextPresetSelect.selectedIndex].text}`, '#2563eb');
     });
-    customContextInput.addEventListener('change', syncContextPreset);
+    customContextInput.addEventListener('change', () => {
+      syncContextPreset(presetExplicitlyChosen, true);
+      showToast('🧠 Custom vocabulary synced to live stream', '#2563eb');
+    });
 
     // Overlay Style & Scale
     function updateOverlayUI(style, scale) {
@@ -1056,7 +1152,28 @@
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'set_mode', mode: newMode }));
       }
-      showToast(newMode === 'worship' ? '⏸ Paused — Overlay cleared' : '🔴 Live — Overlay active', newMode === 'worship' ? '#d97706' : '#dc2626');
+      if (isStreaming) {
+        if (newMode === 'worship') {
+          isStreamStandby = true;
+          closeAudioStreamSocket('pause');
+          micStatus.innerText = useHttpFallback
+            ? 'Mic: Paused ($0/min)'
+            : 'Mic: Paused (Nova-3 disconnected — $0/min)';
+          micStatus.style.color = '#f59e0b';
+        } else {
+          isStreamStandby = false;
+          lastSpeechAt = Date.now();
+          if (!useHttpFallback) {
+            micStatus.innerText = 'Mic: Resuming Nova-3 Stream...';
+            micStatus.style.color = '#60a5fa';
+            openAudioStreamSocket();
+          } else {
+            micStatus.innerText = 'Mic: Live 16kHz • Whisper Turbo Eco (VAD)';
+            micStatus.style.color = '#22c55e';
+          }
+        }
+      }
+      showToast(newMode === 'worship' ? '⏸ Paused — Overlay cleared & Nova-3 disconnected' : '🔴 Live — Overlay active', newMode === 'worship' ? '#d97706' : '#dc2626');
     }
 
     tallyLive.addEventListener('click', () => setMode('sermon'));
@@ -1089,17 +1206,28 @@
 
         ws.send(JSON.stringify({ type: 'set_overlay_style', style: currentOverlayStyle, scale: currentOverlayScale }));
         ws.send(JSON.stringify({ type: 'set_language', language: currentLanguage }));
-        ws.send(JSON.stringify({ type: 'set_context_preset', preset: currentPreset, customContext: customContextText }));
+        ws.send(JSON.stringify({ type: 'set_context_preset', preset: currentPreset, customContext: customContextText, explicit: presetExplicitlyChosen }));
+        ws.send(JSON.stringify({ type: 'set_stt_mode', mode: sttPreferredMode }));
       };
 
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'pong') return;
-          if (data.type === 'overlay_style') {
+          if (data.type === 'status') {
+            if (typeof data.activeKeytermCount === 'number') {
+              activeKeytermCount = data.activeKeytermCount;
+              updateSttModeUI(sttPreferredMode);
+            }
+          } else if (data.type === 'overlay_style') {
             updateOverlayUI(data.style, data.scale);
           } else if (data.type === 'language_change' && data.language) {
             updateLanguageUI(data.language);
+          } else if (data.type === 'stt_mode_change' && data.sttMode) {
+            updateSttModeUI(data.sttMode);
+          } else if (data.type === 'context_preset_change' && data.preset) {
+            currentPreset = data.preset;
+            contextPresetSelect.value = currentPreset;
           } else if (data.type === 'viewer_stats') {
             const parts = Object.entries(data.byLanguage || {}).map(([code, count]) => `${count} ${code.toUpperCase()}`);
             const breakdown = parts.length > 0 ? ` (${parts.join(' • ')})` : '';
@@ -1172,27 +1300,59 @@
       return out;
     }
 
+    function closeAudioStreamSocket(reason = 'stop') {
+      if (audioWsReconnectTimer) { clearTimeout(audioWsReconnectTimer); audioWsReconnectTimer = null; }
+      if (audioWs) {
+        const sock = audioWs;
+        audioWs = null;
+        try {
+          if (sock.readyState === WebSocket.OPEN) {
+            sock.send(JSON.stringify({ type: reason === 'pause' || reason === 'idle_standby' ? reason : 'stop' }));
+          }
+        } catch (_) {}
+        try { sock.close(1000, reason); } catch (_) {}
+      }
+    }
+
     function openAudioStreamSocket() {
-      if (!isStreaming || useHttpFallback) return;
+      if (!isStreaming || useHttpFallback || currentMode === 'worship' || isStreamStandby) return;
       if (audioWs && (audioWs.readyState === WebSocket.OPEN || audioWs.readyState === WebSocket.CONNECTING)) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const streamUrl = `${protocol}//${location.host}/api/stream?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&preset=${encodeURIComponent(currentPreset)}`;
-      audioWs = new WebSocket(streamUrl);
-      audioWs.binaryType = 'arraybuffer';
+      const customParam = customContextText ? `&customContext=${encodeURIComponent(customContextText)}` : '';
+      const explicitParam = presetExplicitlyChosen ? '&presetExplicit=1' : '';
+      const streamUrl = `${protocol}//${location.host}/api/stream?room=${encodeURIComponent(activeRoom)}&lang=${encodeURIComponent(currentLanguage)}&preset=${encodeURIComponent(currentPreset)}${explicitParam}${customParam}`;
+      const sock = new WebSocket(streamUrl);
+      audioWs = sock;
+      sock.binaryType = 'arraybuffer';
 
-      audioWs.onmessage = (event) => {
+      sock.onmessage = (event) => {
+        if (audioWs !== sock) return;
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'stream_ready') {
-            micStatus.innerText = 'Mic: Live 16kHz • Nova-3 Real-Time';
+            activeKeytermCount = typeof data.keytermCount === 'number' ? data.keytermCount : 0;
+            updateSttModeUI(sttPreferredMode);
+            const ktTag = activeKeytermCount > 0 ? ` • ${activeKeytermCount} keyterms` : '';
+            micStatus.innerText = `Mic: Live 16kHz • Nova-3 Real-Time${ktTag}`;
             micStatus.style.color = '#22c55e';
           } else if (data.type === 'stream_metrics') {
             const ms = typeof data.translateMs === 'number' ? `${data.translateMs}ms MT` : 'live';
-            micStatus.innerText = `Mic: Live 16kHz • Nova-3 (${ms})`;
+            const ktTag = activeKeytermCount > 0 ? ` • ${activeKeytermCount} kt` : '';
+            micStatus.innerText = `Mic: Live 16kHz • Nova-3 (${ms}${ktTag})`;
             micStatus.style.color = '#22c55e';
+          } else if (data.type === 'stream_standby') {
+            isStreamStandby = true;
+            audioWs = null;
+            const why = data.reason === 'paused' ? 'Paused' : 'Standby (Silence)';
+            micStatus.innerText = `Mic: ${why} — Nova-3 sleeping ($0/min)`;
+            micStatus.style.color = '#f59e0b';
+            activeEngineBadge.innerText = 'ENGINE: STANDBY ($0/MIN)';
+            activeEngineBadge.style.background = '#78350f';
+            activeEngineBadge.style.color = '#fde68a';
           } else if (data.type === 'stream_error' && data.fallback) {
             console.warn('[Audio] Nova-3 stream unavailable, switching to fast HTTP fallback:', data.error);
             useHttpFallback = true;
+            isStreamStandby = false;
             const shortErr = (data.error || '').slice(0, 90);
             micStatus.innerText = `Mic: Live 16kHz • Whisper Fallback (${shortErr || 'WS err'})`;
             micStatus.style.color = '#f59e0b';
@@ -1201,9 +1361,10 @@
         } catch (_) {}
       };
 
-      audioWs.onclose = () => {
+      sock.onclose = () => {
+        if (audioWs !== sock) return;
         audioWs = null;
-        if (isStreaming && !useHttpFallback) {
+        if (isStreaming && !useHttpFallback && !isStreamStandby && currentMode !== 'worship') {
           micStatus.innerText = 'Mic: Reconnecting Nova-3 stream...';
           micStatus.style.color = '#f59e0b';
           if (audioWsReconnectTimer) clearTimeout(audioWsReconnectTimer);
@@ -1211,15 +1372,17 @@
         }
       };
 
-      audioWs.onerror = () => {
-        try { if (audioWs) audioWs.close(); } catch (_) {}
+      sock.onerror = () => {
+        try { sock.close(); } catch (_) {}
       };
     }
 
     mainToggleBtn.addEventListener('click', async () => {
       if (!isStreaming) {
         try {
-          useHttpFallback = false;
+          useHttpFallback = sttPreferredMode === 'whisper-turbo';
+          isStreamStandby = currentMode === 'worship';
+          lastSpeechAt = Date.now();
           connectWebSocket();
           const deviceId = audioSelect.value;
           audioStream = await navigator.mediaDevices.getUserMedia({
@@ -1244,9 +1407,14 @@
           analyser.fftSize = 256;
           source.connect(analyser);
 
-          // Real-time 100ms PCM accumulator (1600 samples @ 16kHz = 3200 bytes/frame)
+          // Real-time 100ms PCM accumulator (1600 samples @ 16kHz = 3200 bytes/frame) + idle sleep guard
           const STREAM_FRAME_SAMPLES = 1600;
+          const STREAM_IDLE_CLOSE_MS = 25000;
+          const STREAM_WAKE_RMS = 0.008;
+          const STREAM_WAKE_PEAK = 0.032;
+          const STREAM_PREROLL_SAMPLES = Math.floor(TARGET_SAMPLE_RATE * 0.4);
           let streamPcmBuf = [];
+          let streamPreRoll = [];
 
           // Fast HTTP fallback parameters (only used if Nova-3 WS fails)
           const RMS_THRESHOLD = 0.008;
@@ -1360,6 +1528,7 @@
           function handleAudioFloatFrame(rawInput) {
             if (!isStreaming || currentMode === 'worship') {
               streamPcmBuf = [];
+              streamPreRoll = [];
               speechBuffer = [];
               preRollBuffer = [];
               uploadQueue = [];
@@ -1369,20 +1538,6 @@
 
             const pcm16k = downsampleTo16kFloat32(rawInput, actualSampleRate);
 
-            // Primary path: True real-time 100ms PCM WebSocket streaming to Deepgram Nova-3
-            if (!useHttpFallback) {
-              for (let i = 0; i < pcm16k.length; i++) streamPcmBuf.push(pcm16k[i]);
-              while (streamPcmBuf.length >= STREAM_FRAME_SAMPLES) {
-                const frameFloat = streamPcmBuf.splice(0, STREAM_FRAME_SAMPLES);
-                if (audioWs && audioWs.readyState === WebSocket.OPEN) {
-                  const int16 = float32ToInt16(frameFloat);
-                  audioWs.send(int16.buffer);
-                }
-              }
-              return;
-            }
-
-            // Fallback path: fast parallelized HTTP WAV chunks
             let sum = 0;
             let peak = 0;
             for (let i = 0; i < pcm16k.length; i++) {
@@ -1391,6 +1546,61 @@
               if (Math.abs(val) > peak) peak = Math.abs(val);
             }
             const rms = Math.sqrt(sum / pcm16k.length);
+
+            // Primary path: True real-time 100ms PCM WebSocket streaming to Deepgram Nova-3 with 25s idle standby
+            if (!useHttpFallback) {
+              const now = Date.now();
+              const hasSpeech = rms > STREAM_WAKE_RMS || peak > STREAM_WAKE_PEAK;
+
+              if (hasSpeech) {
+                lastSpeechAt = now;
+                if (isStreamStandby) {
+                  isStreamStandby = false;
+                  streamPcmBuf = [];
+                  for (let i = 0; i < streamPreRoll.length; i++) streamPcmBuf.push(streamPreRoll[i]);
+                  streamPreRoll = [];
+                  micStatus.innerText = 'Mic: Waking Nova-3 stream...';
+                  micStatus.style.color = '#60a5fa';
+                  updateSttModeUI(sttPreferredMode);
+                  openAudioStreamSocket();
+                }
+              }
+
+              if (isStreamStandby) {
+                for (let i = 0; i < pcm16k.length; i++) streamPreRoll.push(pcm16k[i]);
+                if (streamPreRoll.length > STREAM_PREROLL_SAMPLES) {
+                  streamPreRoll.splice(0, streamPreRoll.length - STREAM_PREROLL_SAMPLES);
+                }
+                return;
+              }
+
+              if (now - lastSpeechAt >= STREAM_IDLE_CLOSE_MS) {
+                isStreamStandby = true;
+                streamPcmBuf = [];
+                streamPreRoll = [];
+                closeAudioStreamSocket('idle_standby');
+                micStatus.innerText = 'Mic: Standby (25s silence — Nova-3 sleeping, $0/min)';
+                micStatus.style.color = '#f59e0b';
+                activeEngineBadge.innerText = 'ENGINE: STANDBY ($0/MIN)';
+                activeEngineBadge.style.background = '#78350f';
+                activeEngineBadge.style.color = '#fde68a';
+                return;
+              }
+
+              for (let i = 0; i < pcm16k.length; i++) streamPcmBuf.push(pcm16k[i]);
+              // Bound buffer while WS is connecting during wake-up (~2.5s max)
+              if (streamPcmBuf.length > TARGET_SAMPLE_RATE * 2.5) {
+                streamPcmBuf.splice(0, streamPcmBuf.length - TARGET_SAMPLE_RATE * 2.5);
+              }
+              while (streamPcmBuf.length >= STREAM_FRAME_SAMPLES && audioWs && audioWs.readyState === WebSocket.OPEN) {
+                const frameFloat = streamPcmBuf.splice(0, STREAM_FRAME_SAMPLES);
+                const int16 = float32ToInt16(frameFloat);
+                audioWs.send(int16.buffer);
+              }
+              return;
+            }
+
+            // Whisper Turbo Eco / Fallback path: fast parallelized VAD HTTP WAV chunks
             const isSpeaking = rms > RMS_THRESHOLD || peak > PEAK_THRESHOLD;
 
             if (isSpeaking) {
@@ -1469,20 +1679,24 @@
           isStreaming = true;
           mainToggleBtn.classList.add('running');
           mainToggleBtn.innerText = '⏹ STOP LIVE TRANSLATION';
-          micStatus.innerText = 'Mic: Connecting Nova-3 Stream...';
-          micStatus.style.color = '#60a5fa';
-          openAudioStreamSocket();
+          if (currentMode === 'worship') {
+            micStatus.innerText = 'Mic: Paused (Click ON-AIR to stream — $0/min)';
+            micStatus.style.color = '#f59e0b';
+          } else if (useHttpFallback) {
+            micStatus.innerText = 'Mic: Live 16kHz • Whisper Turbo Eco (VAD)';
+            micStatus.style.color = '#22c55e';
+          } else {
+            micStatus.innerText = 'Mic: Connecting Nova-3 Stream...';
+            micStatus.style.color = '#60a5fa';
+            openAudioStreamSocket();
+          }
         } catch (err) {
           alert('Error opening audio input: ' + err.message);
         }
       } else {
         isStreaming = false;
-        if (audioWsReconnectTimer) { clearTimeout(audioWsReconnectTimer); audioWsReconnectTimer = null; }
-        if (audioWs) {
-          try { audioWs.send(JSON.stringify({ type: 'stop' })); } catch (_) {}
-          try { audioWs.close(); } catch (_) {}
-          audioWs = null;
-        }
+        isStreamStandby = false;
+        closeAudioStreamSocket('stop');
         if (animFrame) cancelAnimationFrame(animFrame);
         if (workletNode) { try { workletNode.disconnect(); } catch (_) {} workletNode = null; }
         if (scriptProcessor) { try { scriptProcessor.disconnect(); } catch (_) {} scriptProcessor = null; }
@@ -1495,6 +1709,7 @@
         mainToggleBtn.innerText = '▶ START LIVE TRANSLATION';
         micStatus.innerText = 'Mic: Inactive';
         micStatus.style.color = 'var(--muted)';
+        updateSttModeUI(sttPreferredMode);
       }
     });
 
@@ -1517,6 +1732,7 @@
       boothAuthGate.style.display = 'none';
       boothConsole.style.display = 'flex';
       updateLanguageUI(currentLanguage);
+      updateSttModeUI(sttPreferredMode);
       updateOverlayUI(currentOverlayStyle, currentOverlayScale);
       connectWebSocket();
     }
