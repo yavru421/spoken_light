@@ -1,0 +1,59 @@
+@using SpokenLightWizard.Models
+
+<section class="pipeline-strip" aria-label="Live Pipeline Flowchart">
+    <div class="pipeline-strip-header">
+        <div class="pipeline-strip-title">
+            <span class="pulse-dot @(HasFailure ? "dot-red" : AllReady ? "dot-green" : "dot-amber")"></span>
+            <span>Setup Flow</span>
+            <span class="room-pill">@RoomSlug</span>
+        </div>
+        @if (Interactive)
+        {
+            <div class="pipeline-strip-hint">Click a step to jump</div>
+        }
+    </div>
+
+    <div class="pipeline-nodes">
+        @for (var i = 0; i < Nodes.Count; i++)
+        {
+            var node = Nodes[i];
+            var statusCss = node.Status switch
+            {
+                NodeStatus.Ready => "node-ready",
+                NodeStatus.Checking => "node-checking",
+                NodeStatus.Warning => "node-warning",
+                NodeStatus.Failed => "node-failed",
+                _ => "node-pending"
+            };
+            var activeCss = Interactive && CurrentStep == node.TargetStep ? "node-active" : "";
+
+            <button type="button"
+                    class="pipeline-node @statusCss @activeCss"
+                    disabled="@(!Interactive)"
+                    @onclick="() => OnSelectStep.InvokeAsync(node.TargetStep)">
+                <div class="node-top">
+                    <span class="node-step">@node.StepNumber</span>
+                    <span class="node-metric">@node.MetricText</span>
+                </div>
+                <div class="node-title">@node.Title</div>
+                <div class="node-sub">@node.SubTitle</div>
+            </button>
+
+            @if (i < Nodes.Count - 1)
+            {
+                <div class="pipeline-arrow" aria-hidden="true">──▶</div>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public List<PipelineNode> Nodes { get; set; } = new();
+    [Parameter] public string RoomSlug { get; set; } = "calvary";
+    [Parameter] public int CurrentStep { get; set; }
+    [Parameter] public bool Interactive { get; set; }
+    [Parameter] public EventCallback<int> OnSelectStep { get; set; }
+
+    private bool HasFailure => Nodes.Any(n => n.Status == NodeStatus.Failed);
+    private bool AllReady => Nodes.Count > 0 && Nodes.All(n => n.Status == NodeStatus.Ready);
+}

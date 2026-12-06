@@ -11,3 +11,6 @@ video/
 *.m4a
 *.wav
 *.webm
+wizard/bin/
+wizard/obj/
+wizard/publish/

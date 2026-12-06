@@ -1,0 +1,38 @@
+name = "spoken-light-dev"
+main = "src/dev-worker.js"
+compatibility_date = "2026-01-01"
+account_id = "522cbeaaf5c45563fd6134b5af657463"
+workers_dev = false
+
+routes = [
+  { pattern = "spokenlight-dev.dondlingergc.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[assets]
+directory = "./wizard/publish/wwwroot"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = [
+  "/api/*",
+  "/live",
+  "/live.html",
+  "/listen",
+  "/booth",
+  "/booth.html",
+  "/overlay",
+  "/overlay.html",
+  "/stats",
+  "/stats.html",
+  "/sermons",
+  "/sermons.html",
+  "/about",
+  "/about.html"
+]
+
+[[services]]
+binding = "SPOKEN_LIGHT_API"
+service = "spoken_light"

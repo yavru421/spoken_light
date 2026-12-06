@@ -1,0 +1,859 @@
+@page "/"
+@page "/wizard"
+@using QRCoder
+@implements IAsyncDisposable
+@inject SpokenLightApiClient Api
+@inject WizardState State
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Spoken Light — @State.GetCleanRoomSlug()</PageTitle>
+
+<div class="sl-container">
+    <header class="sl-topbar no-print">
+        <div class="sl-brand-row">
+            <button type="button" class="sl-brand-btn" @onclick="GoHome">
+                <span class="sl-brand-icon">🌐</span>
+                <span class="sl-brand-name">Spoken Light</span>
+            </button>
+            <span class="sl-badge-dev">Staging</span>
+            @if (State.TgAuthStatus?.Killed == true)
+            {
+                <span class="sl-badge-kill">🔒 Service Locked</span>
+            }
+            else if (State.RoomStats?.ActiveAudioStreams > 0)
+            {
+                <span class="sl-badge-live">● Live Service</span>
+            }
+        </div>
+
+        <div class="sl-room-bar">
+            <label class="sl-room-label" for="room-input">Room:</label>
+            <input id="room-input"
+                   class="sl-input sl-input-sm"
+                   value="@State.RoomSlug"
+                   @onchange="OnRoomInputChanged"
+                   placeholder="calvary" />
+            @if (GetRoomChips().Count() > 1)
+            {
+                <div class="sl-room-chips">
+                    @foreach (var chip in GetRoomChips())
+                    {
+                        <button type="button"
+                                class="sl-chip @(State.GetCleanRoomSlug() == chip ? "chip-active" : "")"
+                                @onclick="() => SwitchRoomAsync(chip)">
+                            @chip
+                        </button>
+                    }
+                </div>
+            }
+            <button type="button" class="sl-btn-ghost" @onclick="RefreshEdgeTelemetryAsync" disabled="@State.IsCheckingEdge">
+                @(State.IsCheckingEdge ? "Checking..." : "↻ Refresh")
+            </button>
+        </div>
+    </header>
+
+    <PipelineFlowchart Nodes="@State.GetPipelineNodes()"
+                       RoomSlug="@State.GetCleanRoomSlug()"
+                       CurrentStep="@State.CurrentStep"
+                       Interactive="@(State.SelectedRole == WizardRole.SoundBooth)"
+                       OnSelectStep="JumpToBoothStepAsync" />
+
+    @if (State.SelectedRole == WizardRole.None)
+    {
+        <section class="sl-hero">
+            <h1>Spoken Light Setup</h1>
+            <p class="sl-hero-sub">
+                Select what you are setting up today.
+            </p>
+
+            <div class="sl-role-grid">
+                <button type="button" class="sl-role-card role-emerald" @onclick="() => SelectRoleAsync(WizardRole.Viewer)">
+                    <div class="role-icon">📱</div>
+                    <div class="role-badge">Congregation</div>
+                    <h2>Read Live Captions</h2>
+                    <p>Choose your language and open the live caption screen on your phone.</p>
+                    <span class="role-cta">Choose Language →</span>
+                </button>
+
+                <button type="button" class="sl-role-card role-blue" @onclick="() => SelectRoleAsync(WizardRole.SoundBooth)">
+                    <div class="role-icon">🎙️</div>
+                    <div class="role-badge">Sound Booth</div>
+                    <h2>Sound Booth Setup</h2>
+                    <p>Confirm booth approval, test the pastor mic level, check the connection, and start the service.</p>
+                    <span class="role-cta">Start Booth Checklist →</span>
+                </button>
+
+                <button type="button" class="sl-role-card role-cyan" @onclick="() => SelectRoleAsync(WizardRole.ObsSetup)">
+                    <div class="role-icon">📺</div>
+                    <div class="role-badge">Livestream</div>
+                    <h2>Livestream Overlay (OBS)</h2>
+                    <p>Get the caption overlay link for YouTube or Facebook in OBS Studio.</p>
+                    <span class="role-cta">Get OBS Link →</span>
+                </button>
+
+                <button type="button" class="sl-role-card role-amber" @onclick="() => SelectRoleAsync(WizardRole.QrStation)">
+                    <div class="role-icon">🔲</div>
+                    <div class="role-badge">Ushers &amp; Bulletins</div>
+                    <h2>Print Pew QR Code</h2>
+                    <p>Generate and print a QR code card for pews or welcome tables.</p>
+                    <span class="role-cta">Create QR Card →</span>
+                </button>
+            </div>
+        </section>
+    }
+    else
+    {
+        <div class="sl-crumb-row no-print">
+            <button type="button" class="sl-btn-ghost" @onclick="GoHome">← All Stations</button>
+            <span class="sl-crumb-title">@GetRoleHeading()</span>
+        </div>
+    }
+
+    @if (State.SelectedRole == WizardRole.Viewer)
+    {
+        <section class="sl-panel">
+            <div class="panel-header">
+                <h2>📱 Live Captions — @State.GetCleanRoomSlug()</h2>
+                <span class="status-pill @(State.RoomStats?.ActiveAudioStreams > 0 ? "pill-green" : "pill-amber")">
+                    @(State.RoomStats?.ActiveAudioStreams > 0 ? "● Service Live" : "Waiting for Service to Start")
+                </span>
+            </div>
+            <p class="panel-desc">
+                Select your reading language below to open live captions on your phone.
+            </p>
+
+            <div class="lang-grid">
+                @foreach (var lang in WizardState.Languages)
+                {
+                    <button type="button"
+                            class="lang-btn @(State.SelectedLanguage == lang.Code ? "lang-active" : "")"
+                            @onclick="() => State.SelectedLanguage = lang.Code">
+                        <span class="lang-flag">@lang.Flag</span>
+                        <span class="lang-native">@lang.NativeName</span>
+                        <span class="lang-eng">@lang.Name</span>
+                    </button>
+                }
+            </div>
+
+            <div class="launch-box">
+                <div>
+                    <div class="launch-label">Caption Link</div>
+                    <code class="launch-url">@State.BuildRelativeViewerPath()</code>
+                </div>
+                <a class="sl-btn-primary sl-btn-lg" href="@State.BuildRelativeViewerPath()">
+                    📖 Open @State.GetLanguageOption(State.SelectedLanguage).NativeName Captions →
+                </a>
+            </div>
+        </section>
+    }
+    else if (State.SelectedRole == WizardRole.SoundBooth)
+    {
+        <section class="sl-panel">
+            <div class="booth-step-tabs">
+                <button type="button" class="step-tab @(State.CurrentStep == 1 ? "tab-active" : "")" @onclick="() => JumpToBoothStepAsync(1)">1. Booth Access</button>
+                <button type="button" class="step-tab @(State.CurrentStep == 2 ? "tab-active" : "")" @onclick="() => JumpToBoothStepAsync(2)">2. Microphone</button>
+                <button type="button" class="step-tab @(State.CurrentStep == 3 ? "tab-active" : "")" @onclick="() => JumpToBoothStepAsync(3)">3. Connection</button>
+                <button type="button" class="step-tab @(State.CurrentStep == 4 ? "tab-active" : "")" @onclick="() => JumpToBoothStepAsync(4)">4. Go Live</button>
+            </div>
+
+            @if (State.CurrentStep == 1)
+            {
+                <div class="step-body">
+                    <h2>Step 1 — Booth Access</h2>
+                    <p class="panel-desc">
+                        Confirm this computer is approved to run live captions.
+                    </p>
+
+                    @if (State.TgAuthStatus?.Killed == true)
+                    {
+                        <div class="alert-box alert-red">
+                            <strong>🔒 Captions are currently locked.</strong> Ask John to re-enable Spoken Light in Telegram before starting.
+                        </div>
+                    }
+                    else if (State.TgAuthStatus?.Authenticated == true)
+                    {
+                        <div class="alert-box alert-green">
+                            <strong>✅ Booth Approved:</strong> Signed in as <strong>@(State.TgAuthStatus.Label ?? "Sound Booth")</strong>.
+                        </div>
+                        <div class="step-actions">
+                            <button type="button" class="sl-btn-primary" @onclick="() => JumpToBoothStepAsync(2)">
+                                Next: Check Microphone →
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert-box alert-amber">
+                            <strong>⏳ Not Approved Yet.</strong> Send an approval request to John's phone, or check again if already approved.
+                        </div>
+
+                        <div class="form-row">
+                            <label for="booth-label">Your Name or Station</label>
+                            <input id="booth-label" class="sl-input" @bind="State.BoothLabel" placeholder="Calvary Sound Booth" />
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(State.AuthFeedback))
+                        {
+                            <div class="feedback-line">@State.AuthFeedback</div>
+                        }
+
+                        <div class="step-actions">
+                            <button type="button" class="sl-btn-primary" @onclick="SendTelegramApprovalAsync" disabled="@(State.PendingRequestId is not null)">
+                                @(State.PendingRequestId is not null ? "⏳ Waiting for Approval..." : "🔔 Request Approval")
+                            </button>
+                            <button type="button" class="sl-btn-secondary" @onclick="RefreshEdgeTelemetryAsync">
+                                ↻ Check Again
+                            </button>
+                            <button type="button" class="sl-btn-ghost" @onclick="() => JumpToBoothStepAsync(2)">
+                                Continue Anyway →
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+            else if (State.CurrentStep == 2)
+            {
+                <div class="step-body">
+                    <h2>Step 2 — Pastor Mic / Soundboard Check</h2>
+                    <p class="panel-desc">
+                        Make sure the soundboard audio is reaching this computer before starting the service.
+                    </p>
+
+                    <div class="step-actions">
+                        <button type="button" class="sl-btn-secondary" @onclick="LoadAudioInputsAsync">
+                            🎧 Find Microphones
+                        </button>
+                        @if (!State.IsVuRunning)
+                        {
+                            <button type="button" class="sl-btn-primary" @onclick="StartVuCheckAsync">
+                                ▶ Test Microphone
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button" class="sl-btn-danger" @onclick="StopVuCheckAsync">
+                                ■ Stop Test
+                            </button>
+                        }
+                    </div>
+
+                    @if (State.AudioDevices.Count > 0)
+                    {
+                        <div class="form-row">
+                            <label for="audio-select">Sound Input</label>
+                            <select id="audio-select" class="sl-input" @bind="State.SelectedAudioDeviceId">
+                                @foreach (var dev in State.AudioDevices)
+                                {
+                                    <option value="@dev.DeviceId">@dev.Label</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(State.AudioError))
+                    {
+                        <div class="alert-box alert-amber">@State.AudioError</div>
+                    }
+
+                    <div class="vu-card">
+                        <div class="vu-meta">
+                            <span>Audio Level</span>
+                            <span>@(State.AudioProbePassed ? "Good signal" : (State.IsVuRunning ? "Listening..." : "Idle"))</span>
+                        </div>
+                        <div class="vu-track">
+                            <div class="vu-fill @(State.CurrentRms >= 0.008 ? "vu-hot" : "")"
+                                 style="width: @($"{Math.Clamp(State.CurrentRms * 1200, 0, 100):0}%")"></div>
+                            <div class="vu-gate-marker" title="Minimum speech level"></div>
+                        </div>
+                        <div class="vu-status">
+                            @if (State.AudioProbePassed)
+                            {
+                                <span class="text-emerald">✅ Audio detected. Your mic input is working.</span>
+                            }
+                            else if (State.IsVuRunning)
+                            {
+                                <span class="text-amber">Speak into the pastor mic or play soundboard audio to see the bar turn green...</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">Click "Test Microphone" to verify sound is coming through.</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="step-actions">
+                        <button type="button" class="sl-btn-primary" @onclick="() => JumpToBoothStepAsync(3)">
+                            Next: Test Connection →
+                        </button>
+                        @if (!State.AudioProbePassed)
+                        {
+                            <button type="button" class="sl-btn-ghost" @onclick="BypassAudioCheckAsync">
+                                Skip Mic Test →
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            else if (State.CurrentStep == 3)
+            {
+                <div class="step-body">
+                    <h2>Step 3 — Connection Check</h2>
+                    <p class="panel-desc">
+                        Confirm the booth computer can reach the live caption service for <strong>@State.GetCleanRoomSlug()</strong>.
+                    </p>
+
+                    <div class="step-actions">
+                        <button type="button" class="sl-btn-primary" @onclick="RunWsHandshakeAsync" disabled="@State.IsWsProbing">
+                            @(State.IsWsProbing ? "Testing..." : "⚡ Test Connection")
+                        </button>
+                        <button type="button" class="sl-btn-secondary" @onclick="() => JumpToBoothStepAsync(4)">
+                            Next: Go Live →
+                        </button>
+                    </div>
+
+                    @if (State.WsProbeResult is not null)
+                    {
+                        if (State.WsProbeResult.Ok)
+                        {
+                            <div class="alert-box alert-green">
+                                <strong>✅ Connected in @State.WsProbeResult.LatencyMs ms</strong> — Ready for room <strong>@State.WsProbeResult.TenantId</strong>.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert-box alert-red">
+                                <strong>❌ Connection failed:</strong> @State.WsProbeResult.Error
+                            </div>
+                        }
+                    }
+
+                    @if (State.RoomStats is not null)
+                    {
+                        <div class="specs-grid">
+                            <div class="spec-box"><span>Room</span><strong>@State.RoomStats.TenantId</strong></div>
+                            <div class="spec-box"><span>Default Language</span><strong>@State.GetLanguageOption(State.RoomStats.TargetLanguage).Name</strong></div>
+                            <div class="spec-box"><span>Phones Watching</span><strong>@State.RoomStats.ActiveViewers</strong></div>
+                            <div class="spec-box"><span>OBS Overlays</span><strong>@State.RoomStats.ActiveOverlays</strong></div>
+                        </div>
+                    }
+                </div>
+            }
+            else if (State.CurrentStep == 4)
+            {
+                <div class="step-body">
+                    <h2>Step 4 — Ready to Go Live</h2>
+                    <p class="panel-desc">
+                        Checklist complete for <strong>@State.GetCleanRoomSlug()</strong>. Open the Sound Booth console when ready.
+                    </p>
+
+                    <div class="checklist-summary">
+                        <div class="check-row">
+                            <span>1. Booth Access</span>
+                            <strong>@(State.TgAuthStatus?.Authenticated == true ? "✅ Approved" : "⚠️ Approve inside Booth")</strong>
+                        </div>
+                        <div class="check-row">
+                            <span>2. Pastor Mic</span>
+                            <strong>@(State.AudioProbePassed ? "✅ Audio detected" : (State.AudioProbeBypassed ? "⚠️ Skipped" : "⏳ Not tested"))</strong>
+                        </div>
+                        <div class="check-row">
+                            <span>3. Connection</span>
+                            <strong>@(State.WsProbeResult?.Ok == true ? $"✅ Connected ({State.WsProbeResult.LatencyMs} ms)" : "⏳ Not tested")</strong>
+                        </div>
+                    </div>
+
+                    <div class="launch-box">
+                        <div>
+                            <div class="launch-label">Sound Booth Console</div>
+                            <code class="launch-url">@State.BuildBoothPath()</code>
+                        </div>
+                        <a class="sl-btn-primary sl-btn-lg" href="@State.BuildBoothPath()" @onclick="StopVuCheckAsync">
+                            🎙️ Open Sound Booth Console →
+                        </a>
+                    </div>
+
+                    <div class="dual-handoff">
+                        <div class="handoff-card">
+                            <h3>📺 OBS Overlay Link</h3>
+                            <code class="launch-url">@State.BuildObsOverlayUrl(Nav.BaseUri)</code>
+                            <div class="step-actions">
+                                <button type="button" class="sl-btn-secondary" @onclick="() => CopyToClipboardAsync(State.BuildObsOverlayUrl(Nav.BaseUri), nameof(WizardRole.ObsSetup))">
+                                    @(_copiedKey == nameof(WizardRole.ObsSetup) ? "✅ Copied!" : "📋 Copy OBS Link")
+                                </button>
+                                <a class="sl-btn-ghost" href="@State.BuildObsOverlayUrl(Nav.BaseUri)" target="_blank">Preview ↗</a>
+                            </div>
+                        </div>
+                        <div class="handoff-card">
+                            <h3>📱 Pew QR (@State.GetLanguageOption(State.SelectedLanguage).NativeName)</h3>
+                            <div class="qr-mini">@((MarkupString)GenerateQrSvg(State.BuildViewerUrl(Nav.BaseUri), 4))</div>
+                            <code class="launch-url">@State.BuildViewerUrl(Nav.BaseUri)</code>
+                        </div>
+                    </div>
+                </div>
+            }
+        </section>
+    }
+    else if (State.SelectedRole == WizardRole.ObsSetup)
+    {
+        <section class="sl-panel">
+            <div class="panel-header">
+                <h2>📺 Livestream Overlay (OBS Studio)</h2>
+                <button type="button" class="sl-btn-secondary" @onclick="RunWsHandshakeAsync" disabled="@State.IsWsProbing">
+                    @(State.IsWsProbing ? "Testing..." : "⚡ Test Connection")
+                </button>
+            </div>
+            <p class="panel-desc">
+                In OBS Studio, click <strong>Add Source → Browser</strong>, set size to <strong>1920 × 250</strong>, and paste this link.
+            </p>
+
+            <div class="obs-controls">
+                <div class="form-row">
+                    <label for="obs-style">Caption Style</label>
+                    <select id="obs-style" class="sl-input" @bind="State.ObsStyle">
+                        <option value="broadcast">Standard Lower-Third</option>
+                        <option value="minimal">Clean Minimal Text</option>
+                        <option value="cinema">Subtitle Bar</option>
+                    </select>
+                </div>
+
+                <div class="form-row">
+                    <label for="obs-lang-lock">Language</label>
+                    <select id="obs-lang-lock" class="sl-input" @onchange="OnObsLockChanged">
+                        <option value="locked" selected="@State.ObsLockLanguage">Locked to @State.GetLanguageOption(State.SelectedLanguage).Name</option>
+                        <option value="follow" selected="@(!State.ObsLockLanguage)">Follow Sound Booth Setting</option>
+                    </select>
+                </div>
+            </div>
+
+            @if (State.ObsLockLanguage)
+            {
+                <div class="lang-grid">
+                    @foreach (var lang in WizardState.Languages)
+                    {
+                        <button type="button"
+                                class="lang-btn @(State.SelectedLanguage == lang.Code ? "lang-active" : "")"
+                                @onclick="() => State.SelectedLanguage = lang.Code">
+                            <span class="lang-flag">@lang.Flag</span>
+                            <span class="lang-native">@lang.NativeName</span>
+                            <span class="lang-eng">@lang.Name</span>
+                        </button>
+                    }
+                </div>
+            }
+
+            @if (State.WsProbeResult is not null)
+            {
+                <div class="alert-box @(State.WsProbeResult.Ok ? "alert-green" : "alert-red")">
+                    @(State.WsProbeResult.Ok
+                        ? $"✅ Overlay connection ready ({State.WsProbeResult.LatencyMs} ms)."
+                        : $"❌ Connection failed: {State.WsProbeResult.Error}")
+                </div>
+            }
+
+            <div class="launch-box">
+                <div>
+                    <div class="launch-label">OBS Browser Source Link (1920 × 250)</div>
+                    <code class="launch-url">@State.BuildObsOverlayUrl(Nav.BaseUri)</code>
+                </div>
+                <div class="step-actions">
+                    <button type="button" class="sl-btn-primary" @onclick="() => CopyToClipboardAsync(State.BuildObsOverlayUrl(Nav.BaseUri), nameof(WizardRole.ObsSetup))">
+                        @(_copiedKey == nameof(WizardRole.ObsSetup) ? "✅ Copied!" : "📋 Copy OBS Link")
+                    </button>
+                    <a class="sl-btn-secondary" href="@State.BuildObsOverlayUrl(Nav.BaseUri)" target="_blank">
+                        Preview ↗
+                    </a>
+                </div>
+            </div>
+        </section>
+    }
+    else if (State.SelectedRole == WizardRole.QrStation)
+    {
+        var viewerUrl = State.BuildViewerUrl(Nav.BaseUri);
+        <section class="sl-panel">
+            <div class="panel-header no-print">
+                <h2>🔲 Pew QR Code Card</h2>
+                <button type="button" class="sl-btn-secondary" @onclick="PrintCardAsync">🖨️ Print Card</button>
+            </div>
+            <p class="panel-desc no-print">
+                Print this card for pews or bulletins. Scanning opens live captions right away on any phone.
+            </p>
+
+            <div class="qr-layout">
+                <div class="qr-controls no-print">
+                    <div class="form-row">
+                        <label>Website Link</label>
+                        <div class="step-actions">
+                            <button type="button" class="sl-chip @(State.UseProdDomainForQr ? "chip-active" : "")" @onclick="() => State.UseProdDomainForQr = true">
+                                Main Site (spokenlight.dondlingergc.com)
+                            </button>
+                            <button type="button" class="sl-chip @(!State.UseProdDomainForQr ? "chip-active" : "")" @onclick="() => State.UseProdDomainForQr = false">
+                                Staging Site
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="lang-grid">
+                        @foreach (var lang in WizardState.Languages)
+                        {
+                            <button type="button"
+                                    class="lang-btn @(State.SelectedLanguage == lang.Code ? "lang-active" : "")"
+                                    @onclick="() => State.SelectedLanguage = lang.Code">
+                                <span class="lang-flag">@lang.Flag</span>
+                                <span class="lang-native">@lang.NativeName</span>
+                                <span class="lang-eng">@lang.Name</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="qr-preview-card">
+                    <div class="qr-card-title">🌐 Live Service Captions</div>
+                    <div class="qr-card-sub">
+                        Scan with your phone camera • @State.GetLanguageOption(State.SelectedLanguage).Flag @State.GetLanguageOption(State.SelectedLanguage).NativeName
+                    </div>
+                    <div class="qr-svg-wrap">
+                        @((MarkupString)GenerateQrSvg(viewerUrl, 7))
+                    </div>
+                    <code class="qr-url">@viewerUrl</code>
+                    <div class="step-actions no-print" style="justify-content:center;">
+                        <button type="button" class="sl-btn-primary" @onclick="() => CopyToClipboardAsync(viewerUrl, nameof(WizardRole.QrStation))">
+                            @(_copiedKey == nameof(WizardRole.QrStation) ? "✅ Copied!" : "📋 Copy Link")
+                        </button>
+                        <a class="sl-btn-secondary" href="@State.BuildRelativeViewerPath()" target="_blank">Test Reader ↗</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "role")] public string? QueryRole { get; set; }
+    [SupplyParameterFromQuery(Name = "room")] public string? QueryRoom { get; set; }
+    [SupplyParameterFromQuery(Name = "lang")] public string? QueryLang { get; set; }
+
+    private DotNetObjectReference<Home>? _dotNetRef;
+    private CancellationTokenSource? _pollCts;
+    private string? _copiedKey;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(QueryRoom))
+        {
+            State.RoomSlug = QueryRoom;
+        }
+        if (!string.IsNullOrWhiteSpace(QueryLang))
+        {
+            State.SelectedLanguage = QueryLang.Trim().ToLowerInvariant();
+        }
+        if (!string.IsNullOrWhiteSpace(QueryRole))
+        {
+            State.SelectedRole = QueryRole.Trim().ToLowerInvariant() switch
+            {
+                "viewer" or "live" or "pew" => WizardRole.Viewer,
+                "booth" or "sound" => WizardRole.SoundBooth,
+                "obs" or "overlay" => WizardRole.ObsSetup,
+                "qr" => WizardRole.QrStation,
+                _ => WizardRole.None
+            };
+            if (State.SelectedRole != WizardRole.None)
+            {
+                State.CurrentStep = 1;
+            }
+        }
+
+        State.Tenants = await Api.GetTenantsAsync();
+        await RefreshEdgeTelemetryAsync();
+    }
+
+    private IEnumerable<string> GetRoomChips()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in State.Tenants)
+        {
+            if (!string.IsNullOrWhiteSpace(t.Id) && seen.Add(t.Id))
+            {
+                yield return t.Id;
+            }
+        }
+        if (seen.Add("calvary")) yield return "calvary";
+    }
+
+    private async Task SwitchRoomAsync(string room)
+    {
+        State.RoomSlug = room;
+        State.WsProbeResult = null;
+        await RefreshEdgeTelemetryAsync();
+    }
+
+    private async Task OnRoomInputChanged(ChangeEventArgs e)
+    {
+        State.RoomSlug = e.Value?.ToString() ?? "calvary";
+        State.WsProbeResult = null;
+        await RefreshEdgeTelemetryAsync();
+    }
+
+    private async Task RefreshEdgeTelemetryAsync()
+    {
+        State.IsCheckingEdge = true;
+        StateHasChanged();
+
+        var room = State.GetCleanRoomSlug();
+        var statsTask = Api.GetRoomStatsAsync(room);
+        var authTask = Api.GetTgAuthStatusAsync();
+        var usageTask = Api.GetUsageSummaryAsync(room, 7);
+
+        await Task.WhenAll(statsTask, authTask, usageTask);
+
+        State.RoomStats = statsTask.Result;
+        State.TgAuthStatus = authTask.Result;
+        State.UsageSummary = usageTask.Result;
+        State.IsCheckingEdge = false;
+        StateHasChanged();
+    }
+
+    private async Task SelectRoleAsync(WizardRole role)
+    {
+        State.SelectedRole = role;
+        State.CurrentStep = 1;
+
+        if (role == WizardRole.ObsSetup && State.WsProbeResult is null)
+        {
+            await RunWsHandshakeAsync();
+        }
+    }
+
+    private async Task GoHome()
+    {
+        await StopVuCheckAsync();
+        CancelAuthPolling();
+        State.SelectedRole = WizardRole.None;
+        State.CurrentStep = 0;
+    }
+
+    private async Task JumpToBoothStepAsync(int step)
+    {
+        if (step < 1) step = 1;
+        if (step > 4) step = 4;
+        State.CurrentStep = step;
+
+        if (step == 2 && State.AudioDevices.Count == 0)
+        {
+            await LoadAudioInputsAsync();
+        }
+        else if (step == 3 && State.WsProbeResult is null)
+        {
+            await RunWsHandshakeAsync();
+        }
+    }
+
+    private string GetRoleHeading() => State.SelectedRole switch
+    {
+        WizardRole.Viewer => "Read Live Captions",
+        WizardRole.SoundBooth => "Sound Booth Setup",
+        WizardRole.ObsSetup => "Livestream Overlay (OBS)",
+        WizardRole.QrStation => "Print Pew QR Code",
+        _ => "Spoken Light Setup"
+    };
+
+    private async Task SendTelegramApprovalAsync()
+    {
+        State.AuthFeedback = "Sending request to John's Telegram...";
+        var res = await Api.RequestTgApprovalAsync(State.BoothLabel, State.GetCleanRoomSlug());
+        if (!res.Ok || string.IsNullOrEmpty(res.RequestId) || string.IsNullOrEmpty(res.PollSecret))
+        {
+            State.AuthFeedback = $"❌ {res.Error ?? "Failed to send request."}";
+            return;
+        }
+
+        State.PendingRequestId = res.RequestId;
+        State.PendingPollSecret = res.PollSecret;
+        State.AuthFeedback = "🔔 Sent! Waiting for 1-tap approval on Telegram...";
+        StartAuthPolling(res.RequestId, res.PollSecret);
+    }
+
+    private void StartAuthPolling(string reqId, string pollSecret)
+    {
+        CancelAuthPolling();
+        _pollCts = new CancellationTokenSource();
+        var token = _pollCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while (!token.IsCancellationRequested && await timer.WaitForNextTickAsync(token))
+            {
+                var poll = await Api.PollTgApprovalAsync(reqId, pollSecret);
+                if (poll.Status == "approved")
+                {
+                    State.PendingRequestId = null;
+                    State.PendingPollSecret = null;
+                    State.AuthFeedback = "✅ Approved!";
+                    await InvokeAsync(async () =>
+                    {
+                        await RefreshEdgeTelemetryAsync();
+                        StateHasChanged();
+                    });
+                    break;
+                }
+                if (poll.Status is "denied" or "revoked" or "expired" or "killed")
+                {
+                    State.PendingRequestId = null;
+                    State.PendingPollSecret = null;
+                    State.AuthFeedback = $"Status: {poll.Status}.";
+                    await InvokeAsync(StateHasChanged);
+                    break;
+                }
+            }
+        }, token);
+    }
+
+    private void CancelAuthPolling()
+    {
+        if (_pollCts is not null)
+        {
+            _pollCts.Cancel();
+            _pollCts.Dispose();
+            _pollCts = null;
+        }
+    }
+
+    private async Task LoadAudioInputsAsync()
+    {
+        State.AudioError = null;
+        try
+        {
+            var devices = await JS.InvokeAsync<List<AudioDeviceDto>>("wizardInterop.enumerateAudioInputs");
+            State.AudioDevices = devices ?? new List<AudioDeviceDto>();
+            if (State.AudioDevices.Count > 0 && string.IsNullOrEmpty(State.SelectedAudioDeviceId))
+            {
+                State.SelectedAudioDeviceId = State.AudioDevices[0].DeviceId;
+            }
+        }
+        catch (Exception ex)
+        {
+            State.AudioError = $"Audio enumeration unavailable: {ex.Message}";
+        }
+    }
+
+    private async Task StartVuCheckAsync()
+    {
+        State.AudioError = null;
+        _dotNetRef ??= DotNetObjectReference.Create(this);
+        try
+        {
+            var err = await JS.InvokeAsync<string?>("wizardInterop.startVuProbe", State.SelectedAudioDeviceId, _dotNetRef);
+            if (!string.IsNullOrEmpty(err))
+            {
+                State.AudioError = err;
+                State.IsVuRunning = false;
+            }
+            else
+            {
+                State.IsVuRunning = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            State.AudioError = $"Microphone check error: {ex.Message}";
+            State.IsVuRunning = false;
+        }
+    }
+
+    [JSInvokable]
+    public Task OnAudioSample(double rms, double peak)
+    {
+        State.CurrentRms = rms;
+        State.CurrentPeak = peak;
+        if (rms > State.PeakHoldRms)
+        {
+            State.PeakHoldRms = rms;
+        }
+        if (rms >= 0.008)
+        {
+            State.AudioProbePassed = true;
+        }
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task StopVuCheckAsync()
+    {
+        if (!State.IsVuRunning) return;
+        State.IsVuRunning = false;
+        try
+        {
+            await JS.InvokeVoidAsync("wizardInterop.stopVuProbe");
+        }
+        catch { }
+    }
+
+    private async Task BypassAudioCheckAsync()
+    {
+        await StopVuCheckAsync();
+        State.AudioProbeBypassed = true;
+        await JumpToBoothStepAsync(3);
+    }
+
+    private async Task RunWsHandshakeAsync()
+    {
+        State.IsWsProbing = true;
+        StateHasChanged();
+
+        var uri = new Uri(Nav.BaseUri);
+        var wsScheme = uri.Scheme == "https" ? "wss" : "ws";
+        var portPart = uri.IsDefaultPort ? "" : $":{uri.Port}";
+        var wsUrl = $"{wsScheme}://{uri.Host}{portPart}/api/ws?room={Uri.EscapeDataString(State.GetCleanRoomSlug())}&role=overlay&lang={Uri.EscapeDataString(State.SelectedLanguage)}";
+
+        try
+        {
+            State.WsProbeResult = await JS.InvokeAsync<WsProbeResultDto>("wizardInterop.probeWebSocket", wsUrl);
+        }
+        catch (Exception ex)
+        {
+            State.WsProbeResult = new WsProbeResultDto { Ok = false, Error = ex.Message };
+        }
+
+        State.IsWsProbing = false;
+        await RefreshEdgeTelemetryAsync();
+    }
+
+    private void OnObsLockChanged(ChangeEventArgs e)
+    {
+        State.ObsLockLanguage = (e.Value?.ToString() ?? "locked") == "locked";
+    }
+
+    private async Task CopyToClipboardAsync(string text, string key)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("wizardInterop.copyText", text);
+            _copiedKey = key;
+        }
+        catch { }
+    }
+
+    private async Task PrintCardAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("wizardInterop.printPage");
+        }
+        catch { }
+    }
+
+    private static string GenerateQrSvg(string payload, int pixelsPerModule)
+    {
+        using var qrGen = new QRCodeGenerator();
+        using var data = qrGen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M);
+        using var svgQr = new SvgQRCode(data);
+        return svgQr.GetGraphic(pixelsPerModule, "#070b14", "#ffffff", true);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        CancelAuthPolling();
+        await StopVuCheckAsync();
+        _dotNetRef?.Dispose();
+    }
+}
