@@ -603,6 +603,14 @@ const ES_419_NEUTRAL_GUARDS = [
   [/\bpod[eé]is\b/gi, (m) => matchInitialCase(m, "pueden")],
   [/\bsab[eé]is\b/gi, (m) => matchInitialCase(m, "saben")],
   [/\bquer[eé]is\b/gi, (m) => matchInitialCase(m, "quieren")],
+  [/\bv[eé]is\b/gi, (m) => matchInitialCase(m, "ven")],
+  [/\bhac[eé]is\b/gi, (m) => matchInitialCase(m, "hacen")],
+  [/\bdec[ií]s\b/gi, (m) => matchInitialCase(m, "dicen")],
+  [/\bven[ií]s\b/gi, (m) => matchInitialCase(m, "vienen")],
+  [/\bcre[eé]is\b/gi, (m) => matchInitialCase(m, "creen")],
+  [/\bo[ií]s\b/gi, (m) => matchInitialCase(m, "oyen")],
+  [/\bgluten\s+libre\b/gi, (m) => matchInitialCase(m, "sin gluten")],
+  [/\bhormig[oó]n\b/gi, (m) => matchInitialCase(m, "concreto")],
   // Full conjugation coverage for standalone "coger" -> "tomar" (strict \b protects recoger/escoger/acoger/encoger)
   [/\bcoger(lo|la|los|las|se|nos|te|me)?\b/gi, (m, encl) => matchInitialCase(m, "tomar") + (encl || "")],
   [/\bcojo\b/gi, (m) => matchInitialCase(m, "tomo")],
@@ -650,11 +658,35 @@ function postProcessSpanishTranslation(translatedText, sourceText = "", preset =
       out = out.replace(/\bbecas?\b/gi, (m) => matchInitialCase(m, "comunión"));
     }
     if (/\bcovenant\b/i.test(src)) {
-      out = out.replace(/\bconvenio(s)?\b/gi, (m, pl) => matchInitialCase(m, "pacto") + (pl || ""));
+      out = out.replace(/\bla\s+nueva\s+alianza\b/gi, (m) => matchInitialCase(m, "el nuevo pacto"));
+      out = out.replace(/\bla\s+antigua\s+alianza\b/gi, (m) => matchInitialCase(m, "el antiguo pacto"));
+      out = out.replace(/\bnueva\s+alianza\b/gi, (m) => matchInitialCase(m, "nuevo pacto"));
+      out = out.replace(/\bantigua\s+alianza\b/gi, (m) => matchInitialCase(m, "antiguo pacto"));
+      out = out.replace(/\b(?:convenio|alianza)(s)?\b/gi, (m, pl) => matchInitialCase(m, "pacto") + (pl || ""));
     }
     if (/\brighteousness\b/i.test(src)) {
       out = out.replace(/\brectitud\b/gi, (m) => matchInitialCase(m, "justicia"));
     }
+    if (/\b(?:from|out\s+of)\s+nothing\b/i.test(src)) {
+      out = out.replace(/\bde\s+nada\b/gi, (m) => matchInitialCase(m, "de la nada"));
+    }
+    if (/\bhebrews\s+(?:tells|says|said|connects|teaches|reminds|writes|wrote|shows)\b/i.test(src)) {
+      out = out.replace(/\blos\s+hebreos\s+nos\s+dicen\b/gi, (m) => matchInitialCase(m, "Hebreos nos dice"));
+      out = out.replace(/\blos\s+hebreos\s+dicen\b/gi, (m) => matchInitialCase(m, "Hebreos dice"));
+    }
+    if (/\bfoundation\b/i.test(src) && /\b(?:concrete|house|building|build|pour|slab|carpenter)\b/i.test(src)) {
+      out = out.replace(/\bla\s+fundaci[oó]n\b/gi, (m) => matchInitialCase(m, "los cimientos"));
+    }
+    if (/\bnostrils\b/i.test(src)) {
+      out = out.replace(/\ben\s+sus\s+narices\b/gi, (m) => matchInitialCase(m, "en su nariz"));
+    }
+    // Evangelical / Baptist RV60 register polish (orar vs Catholic rezar, caminar vs caminata)
+    out = out.replace(/\brezar\b/gi, (m) => matchInitialCase(m, "orar"));
+    out = out.replace(/\brezamos\b/gi, (m) => matchInitialCase(m, "oramos"));
+    out = out.replace(/\breza\b/gi, (m) => matchInitialCase(m, "ora"));
+    out = out.replace(/\brezan\b/gi, (m) => matchInitialCase(m, "oran"));
+    out = out.replace(/\brezando\b/gi, (m) => matchInitialCase(m, "orando"));
+    out = out.replace(/\bcaminata\s+con\s+(Jes[uú]s|Cristo|Dios|el\s+Se[nñ]or|[EÉ]l)\b/gi, (m, who) => `${matchInitialCase(m, "caminar")} con ${who}`);
     // Context-gated Book of James -> Santiago (NEVER fires on "my brother-in-law James" or "King James")
     if (/\bjames\b/i.test(src) && !PERSONAL_JAMES_PREFIX_PATTERN.test(src) && BIBLICAL_JAMES_CONTEXT_PATTERN.test(src)) {
       out = out.replace(/(?<!King\s)\b(?:James|Jaime)\b/g, "Santiago");
@@ -969,6 +1001,14 @@ async function ensureTables(db) {
         sermon_id TEXT NOT NULL,
         timestamp_ms INTEGER NOT NULL,
         text TEXT NOT NULL,
+        translated_text TEXT,
+        target_lang TEXT,
+        source_lang TEXT DEFAULT 'en',
+        engine TEXT DEFAULT 'nova-3',
+        stt_ts_ms INTEGER,
+        stt_latency_ms INTEGER,
+        translate_ms INTEGER,
+        e2e_ms INTEGER,
         FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE
       );
       CREATE TABLE IF NOT EXISTS sermon_scriptures (
@@ -1037,6 +1077,10 @@ async function ensureTables(db) {
         peak_viewers INTEGER NOT NULL DEFAULT 0,
         languages_json TEXT NOT NULL DEFAULT '[]',
         avg_translate_ms INTEGER NOT NULL DEFAULT 0,
+        p95_translate_ms INTEGER NOT NULL DEFAULT 0,
+        max_translate_ms INTEGER NOT NULL DEFAULT 0,
+        avg_stt_ms INTEGER NOT NULL DEFAULT 0,
+        avg_e2e_ms INTEGER NOT NULL DEFAULT 0,
         error_count INTEGER NOT NULL DEFAULT 0,
         close_reason TEXT,
         reason TEXT NOT NULL DEFAULT 'stream_session',
@@ -1362,6 +1406,10 @@ export class CaptionDurableObject {
     peakViewers = 0,
     languages = [],
     avgTranslateMs = 0,
+    p95TranslateMs = 0,
+    maxTranslateMs = 0,
+    avgSttMs = 0,
+    avgE2eMs = 0,
     errorCount = 0,
     closeReason = "closed",
     startedAt = Date.now(),
@@ -1382,10 +1430,11 @@ export class CaptionDurableObject {
         INSERT INTO usage_ledger (
           id, tenant_id, account_id, room_slug, engine,
           active_audio_seconds, delta_seconds, estimated_cost_usd, estimated_neurons,
-          captions_count, peak_viewers, languages_json, avg_translate_ms,
+          captions_count, peak_viewers, languages_json,
+          avg_translate_ms, p95_translate_ms, max_translate_ms, avg_stt_ms, avg_e2e_ms,
           error_count, close_reason, reason, started_at, ended_at
         )
-        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           active_audio_seconds = excluded.active_audio_seconds,
           delta_seconds = excluded.delta_seconds,
@@ -1395,6 +1444,10 @@ export class CaptionDurableObject {
           peak_viewers = MAX(usage_ledger.peak_viewers, excluded.peak_viewers),
           languages_json = excluded.languages_json,
           avg_translate_ms = excluded.avg_translate_ms,
+          p95_translate_ms = excluded.p95_translate_ms,
+          max_translate_ms = MAX(usage_ledger.max_translate_ms, excluded.max_translate_ms),
+          avg_stt_ms = excluded.avg_stt_ms,
+          avg_e2e_ms = excluded.avg_e2e_ms,
           error_count = excluded.error_count,
           close_reason = excluded.close_reason,
           ended_at = excluded.ended_at
@@ -1411,6 +1464,10 @@ export class CaptionDurableObject {
         Math.max(0, Math.round(peakViewers || 0)),
         JSON.stringify(langsArr),
         Math.max(0, Math.round(avgTranslateMs || 0)),
+        Math.max(0, Math.round(p95TranslateMs || 0)),
+        Math.max(0, Math.round(maxTranslateMs || 0)),
+        Math.max(0, Math.round(avgSttMs || 0)),
+        Math.max(0, Math.round(avgE2eMs || 0)),
         Math.max(0, Math.round(errorCount || 0)),
         closeReason || null,
         reason,
@@ -1422,6 +1479,59 @@ export class CaptionDurableObject {
       await checkDailySpendAlert(this.env, this.lastOriginUrl);
     } catch (err) {
       console.error("usage_ledger write error:", err?.message || err);
+    }
+  }
+
+  async ensureAutoArchiveSession() {
+    if (!this.archiveOptIn || !this.env.DB) return false;
+    if (this.isRecordingArchive && this.currentSermonId) return true;
+    try {
+      const now = Date.now();
+      const sermonId = `sermon_${now}`;
+      const centralDate = new Date(now - 6 * 3600 * 1000);
+      const nowIso = centralDate.toISOString().slice(0, 10);
+      const timeLabel = centralDate.toISOString().slice(11, 16);
+      const title = `Live Service - ${nowIso} (${timeLabel} CST)`;
+      const speaker = "Speaker";
+
+      this.isRecordingArchive = true;
+      this.currentSermonId = sermonId;
+      this.lastAudioActivityTime = now;
+      this.sermonMetadata = { title, speaker, startTime: now };
+      this.sermonCaptions = [];
+      this.scripturesDetected.clear();
+      this.sermonChapters = [{
+        chapter_index: 1,
+        title: "Opening & Scripture Reading",
+        start_time_ms: 0,
+        end_time_ms: null,
+        scripture_anchor: null
+      }];
+      this.currentChapterIndex = 1;
+      this.currentChapterStartTimeMs = 0;
+      this.currentChapterTitle = "Opening & Scripture Reading";
+      this.currentChapterAnchor = null;
+
+      await this.env.DB.prepare("INSERT INTO sermons (id, tenant_id, title, speaker, service_date, status) VALUES (?, ?, ?, ?, ?, 'recording')")
+        .bind(sermonId, this.tenantId, title, speaker, nowIso).run();
+      await this.env.DB.prepare("INSERT INTO sermon_chapters (tenant_id, sermon_id, chapter_index, title, start_time_ms) VALUES (?, ?, ?, ?, 0)")
+        .bind(this.tenantId, sermonId, 1, "Opening & Scripture Reading").run();
+      await this.setInactivityAlarm();
+
+      this.broadcast({
+        type: "archive_status",
+        tenantId: this.tenantId,
+        isRecording: true,
+        sermonId,
+        title,
+        speaker,
+        currentChapter: "Opening & Scripture Reading",
+        chaptersCount: 1
+      });
+      return true;
+    } catch (err) {
+      console.error("ensureAutoArchiveSession error:", err?.message || err);
+      return false;
     }
   }
 
@@ -2029,7 +2139,7 @@ export class CaptionDurableObject {
 
         const scriptures = await this.env.DB.prepare("SELECT reference, book, chapter, verse, detected_at_ms FROM sermon_scriptures WHERE sermon_id = ? ORDER BY detected_at_ms ASC").bind(sermonId).all();
         const chapters = await this.env.DB.prepare("SELECT chapter_index, title, start_time_ms, end_time_ms, scripture_anchor, summary FROM sermon_chapters WHERE sermon_id = ? ORDER BY chapter_index ASC").bind(sermonId).all();
-        const captions = await this.env.DB.prepare("SELECT timestamp_ms, text FROM sermon_captions WHERE sermon_id = ? ORDER BY timestamp_ms ASC").bind(sermonId).all();
+        const captions = await this.env.DB.prepare("SELECT timestamp_ms, text, translated_text, target_lang, source_lang, engine, stt_ts_ms, stt_latency_ms, translate_ms, e2e_ms FROM sermon_captions WHERE sermon_id = ? ORDER BY timestamp_ms ASC").bind(sermonId).all();
 
         return new Response(JSON.stringify({
           sermon,
@@ -2411,13 +2521,30 @@ export class CaptionDurableObject {
                 errorCount: whisperErrors
               });
 
-              // 6. Record to D1 if sermon archive recording is active
+              // 6. Record to D1 if sermon archive recording is active (auto-start when room opted in)
+              if (this.archiveOptIn && !this.isRecordingArchive) {
+                await this.ensureAutoArchiveSession();
+              }
               if (this.isRecordingArchive && this.currentSermonId) {
                 const elapsedMs = Math.max(0, this.lastTranscriptionTime - this.sermonMetadata.startTime);
-                this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText });
+                this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText, translated_text: primaryText, target_lang: primaryLang });
                 if (this.env.DB) {
-                  this.env.DB.prepare("INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text) VALUES (?, ?, ?, ?)")
-                    .bind(this.tenantId, this.currentSermonId, elapsedMs, captionText).run().catch(console.error);
+                  this.env.DB.prepare(
+                    "INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text, translated_text, target_lang, source_lang, engine, stt_ts_ms, stt_latency_ms, translate_ms, e2e_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                  ).bind(
+                    this.tenantId,
+                    this.currentSermonId,
+                    elapsedMs,
+                    captionText,
+                    primaryText,
+                    primaryLang,
+                    detectedSourceLang || "en",
+                    whisperEngineTag || "whisper-turbo",
+                    this.lastTranscriptionTime,
+                    0,
+                    translateMs,
+                    translateMs
+                  ).run().catch(console.error);
                 }
 
                 // 7. Scripture Reference Detection & Chapter Anchor Slicing
@@ -2677,11 +2804,18 @@ export class CaptionDurableObject {
       tenantId: this.tenantId,
       startedAt: openedAt,
       connectedAt: 0,
+      firstAudioSentAt: 0,
       audioBytesSent: 0,
       captionsCount: 0,
       translatedCount: 0,
       translateMsSum: 0,
       translateMsCount: 0,
+      translateSamples: [],
+      maxTranslateMs: 0,
+      sttMsSum: 0,
+      sttMsCount: 0,
+      e2eMsSum: 0,
+      e2eMsCount: 0,
       peakViewers: initialViewerStats.totalViewers,
       languages: new Set([
         this.sourceLanguage === "auto" ? "en" : normalizeLanguage(this.sourceLanguage || "en"),
@@ -2711,6 +2845,18 @@ export class CaptionDurableObject {
       const avgTranslateMs = sessionMetrics.translateMsCount > 0
         ? Math.round(sessionMetrics.translateMsSum / sessionMetrics.translateMsCount)
         : 0;
+      let p95TranslateMs = 0;
+      if (sessionMetrics.translateSamples.length > 0) {
+        const sorted = [...sessionMetrics.translateSamples].sort((a, b) => a - b);
+        const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+        p95TranslateMs = Math.round(sorted[idx] || 0);
+      }
+      const avgSttMs = sessionMetrics.sttMsCount > 0
+        ? Math.round(sessionMetrics.sttMsSum / sessionMetrics.sttMsCount)
+        : 0;
+      const avgE2eMs = sessionMetrics.e2eMsCount > 0
+        ? Math.round(sessionMetrics.e2eMsSum / sessionMetrics.e2eMsCount)
+        : 0;
       this.state.waitUntil(this.recordUsageLedgerEntry({
         id: sessionMetrics.id,
         tenantId: sessionMetrics.tenantId,
@@ -2721,6 +2867,10 @@ export class CaptionDurableObject {
         peakViewers,
         languages: Array.from(sessionMetrics.languages),
         avgTranslateMs,
+        p95TranslateMs,
+        maxTranslateMs: sessionMetrics.maxTranslateMs,
+        avgSttMs,
+        avgE2eMs,
         errorCount: sessionMetrics.errorCount,
         closeReason: reason,
         startedAt: sessionMetrics.startedAt,
@@ -2775,6 +2925,7 @@ export class CaptionDurableObject {
         while (pendingAudioFrames.length > 0 && dgWs && !closed) {
           const frame = pendingAudioFrames.shift();
           try {
+            if (!sessionMetrics.firstAudioSentAt) sessionMetrics.firstAudioSentAt = Date.now();
             dgWs.send(frame);
             sessionMetrics.audioBytesSent += (frame?.byteLength || 0);
           } catch (_) {}
@@ -2848,12 +2999,17 @@ export class CaptionDurableObject {
             lastTranscriptAt = now;
             lastSpeechAudioAt = now;
             this.lastAudioActivityTime = now;
+            const audioEndSec = (Number(payload?.start) || 0) + (Number(payload?.duration) || 0);
+            const sttLatencyMs = (audioEndSec > 0 && sessionMetrics.firstAudioSentAt > 0)
+              ? Math.max(0, Math.min(30000, Math.round(now - (sessionMetrics.firstAudioSentAt + audioEndSec * 1000))))
+              : 0;
             this.handleRealtimeTranscript(rawText, {
               isFinal,
               speechFinal,
               detectedSourceLang: detectedLang,
               clientWs: server,
-              sessionMetrics
+              sessionMetrics,
+              sttLatencyMs
             }).catch((err) => console.error("Realtime transcript error:", err?.message || err));
           } catch (_) {}
         });
@@ -2937,6 +3093,7 @@ export class CaptionDurableObject {
 
       if (dgWs) {
         try {
+          if (!sessionMetrics.firstAudioSentAt) sessionMetrics.firstAudioSentAt = now;
           dgWs.send(ev.data);
           sessionMetrics.audioBytesSent += (ev.data?.byteLength || 0);
         } catch (_) {}
@@ -3015,7 +3172,7 @@ export class CaptionDurableObject {
     }
   }
 
-  async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs, sessionMetrics = null }) {
+  async handleRealtimeTranscript(rawText, { isFinal, detectedSourceLang, clientWs, sessionMetrics = null, sttLatencyMs = 0 }) {
     if (this.currentMode === "worship") return;
     const activePreset = this.getEffectivePreset();
     const srcLang = detectedSourceLang || "en";
@@ -3076,6 +3233,9 @@ export class CaptionDurableObject {
     });
     const translateMs = Date.now() - tTrans0;
     this.lastTranslateMs = translateMs;
+    const primaryText = translations[primaryLang] || captionText;
+    const cleanSttMs = Math.max(0, Math.round(sttLatencyMs || 0));
+    const e2eMs = cleanSttMs + translateMs;
 
     if (sessionMetrics) {
       const translatedLangs = Object.keys(translations || {}).filter((l) => l !== srcLang);
@@ -3084,6 +3244,20 @@ export class CaptionDurableObject {
       if (translateMs > 0) {
         sessionMetrics.translateMsSum += translateMs;
         sessionMetrics.translateMsCount++;
+        if (sessionMetrics.translateSamples.length < 2000) {
+          sessionMetrics.translateSamples.push(translateMs);
+        }
+        if (translateMs > sessionMetrics.maxTranslateMs) {
+          sessionMetrics.maxTranslateMs = translateMs;
+        }
+      }
+      if (cleanSttMs > 0) {
+        sessionMetrics.sttMsSum += cleanSttMs;
+        sessionMetrics.sttMsCount++;
+      }
+      if (e2eMs > 0) {
+        sessionMetrics.e2eMsSum += e2eMs;
+        sessionMetrics.e2eMsCount++;
       }
       sessionMetrics.languages.add(srcLang);
       sessionMetrics.languages.add(primaryLang);
@@ -3098,19 +3272,38 @@ export class CaptionDurableObject {
           type: "stream_metrics",
           engine: "nova-3",
           translateMs,
-          text: translations[primaryLang] || captionText,
+          sttLatencyMs: cleanSttMs,
+          e2eMs,
+          text: primaryText,
           sourceText: captionText
         }));
       } catch (_) {}
     }
 
-    // Persist to D1 if sermon archive recording is active
+    // Persist to D1 if sermon archive recording is active (auto-start when room opted in)
+    if (this.archiveOptIn && !this.isRecordingArchive) {
+      await this.ensureAutoArchiveSession();
+    }
     if (this.isRecordingArchive && this.currentSermonId) {
       const elapsedMs = Math.max(0, this.lastTranscriptionTime - this.sermonMetadata.startTime);
-      this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText });
+      this.sermonCaptions.push({ timestamp_ms: elapsedMs, text: captionText, translated_text: primaryText, target_lang: primaryLang });
       if (this.env.DB) {
-        this.env.DB.prepare("INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text) VALUES (?, ?, ?, ?)")
-          .bind(this.tenantId, this.currentSermonId, elapsedMs, captionText).run().catch(console.error);
+        this.env.DB.prepare(
+          "INSERT INTO sermon_captions (tenant_id, sermon_id, timestamp_ms, text, translated_text, target_lang, source_lang, engine, stt_ts_ms, stt_latency_ms, translate_ms, e2e_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(
+          this.tenantId,
+          this.currentSermonId,
+          elapsedMs,
+          captionText,
+          primaryText,
+          primaryLang,
+          srcLang,
+          "nova-3",
+          this.lastTranscriptionTime,
+          cleanSttMs,
+          translateMs,
+          e2eMs
+        ).run().catch(console.error);
       }
 
       let match;
